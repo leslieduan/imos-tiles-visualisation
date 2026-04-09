@@ -195,13 +195,12 @@ def to_json_meta(dataset_in, filename):
             "rawLatRange": [lat_min, lat_max],
             "uRange": [dataset_in.UCUR.min().values.item(), dataset_in.UCUR.max().values.item()],
             "vRange": [dataset_in.VCUR.min().values.item(), dataset_in.VCUR.max().values.item()],
-            'gslaRange': [dataset_in.GSLA.min().values.item(), dataset_in.GSLA.max().values.item()]
+            'valueRange': [dataset_in.GSLA.min().values.item(), dataset_in.GSLA.max().values.item()]
         }, f, indent=4)
 
 
 
 
-# get the last 7 days of data from 3 days before today
 def create_gsla_data_for_date(date, base_dir):
     dataset = get_dataset(date)
     save_dir = base_dir / date.strftime("%y-%m-%d")

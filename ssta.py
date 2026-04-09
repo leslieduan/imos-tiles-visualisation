@@ -34,29 +34,6 @@ def get_dataset(date):
     return ds.sel(time=date.strftime("%Y-%m-%d"), lat=slice(10, -60), lon=slice(90, 180))
 
 
-def to_png_overlay(dataset_in, filename):
-    # Plot data in web mercator projection
-    # quadmesh is a latitude-longitude grid, where each point has a value.
-    mplt = dataset_in.sst_anom_mosaic.squeeze().hvplot.quadmesh(
-        x='lon', y='lat',
-        title='',
-        grid=False,
-        cmap='RdBu_r',
-        clim=(-4, 4),
-        geo=True,
-        hover=True,
-        colorbar=False,
-        height=700,
-        projection='Mercator',
-        xaxis=None,
-        yaxis=None
-    )
-
-    # Save plot without a frame or padding, with NaN as transparent
-    # and with a higher than normal resolution
-    fig = hvplot.render(mplt, backend="matplotlib")
-    fig.axes[0].set_frame_on(False)
-    fig.savefig(filename, bbox_inches='tight', pad_inches=0, transparent=True, dpi=600)
 
 def to_overlay_input(dataset_in, filename):
     sst_anom_mosaic_raw = dataset_in.sst_anom_mosaic.values.squeeze().copy()
@@ -109,7 +86,6 @@ def to_overlay_input(dataset_in, filename):
     print(f"Saved equirectangular sst_anom_mosaic data texture to {filename}")
 
 
-
 def to_json_meta(dataset_in, filename):
     with open(filename, 'w') as f:
         lat_min, lat_max = dataset_in.lat.min().values.item(), dataset_in.lat.max().values.item()
@@ -120,7 +96,8 @@ def to_json_meta(dataset_in, filename):
             "latRange": [lat_min - lat_offset, lat_max + lat_offset],
             "lonRange": [lon_min - lon_offset, lon_max + lon_offset],
             "rawLonRange": [lon_min, lon_max],
-            'sstAnomMosaicRange': [dataset_in.sst_anom_mosaic.min().values.item(), dataset_in.sst_anom_mosaic.max().values.item()]
+            "rawLatRange": [lat_min, lat_max],
+            'valueRange': [dataset_in.sst_anom_mosaic.min().values.item(), dataset_in.sst_anom_mosaic.max().values.item()]
         }, f, indent=4)
 
 
@@ -128,7 +105,6 @@ def create_sst_anom_mosaic_data_for_date(date, base_dir):
     dataset = get_dataset(date)
     save_dir = base_dir / date.strftime("%y-%m-%d")
     save_dir.mkdir(parents=True, exist_ok=True)
-    to_png_overlay(dataset, save_dir / "sst_anom_mosaic_overlay.png")
     to_overlay_input(dataset, save_dir / "sst_anom_mosaic_overlay_input.png")
     to_json_meta(dataset, save_dir / "sst_anom_mosaic_meta.json")
 

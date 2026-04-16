@@ -38,7 +38,7 @@ def get_dataset(date):
     ds.attrs['crs'] = ccrs.PlateCarree()  # "WGS84"
     
     # return slightly smaller subset to speed up and avoid issues around LON=180...
-    return ds.sel(TIME=date.strftime("%Y-%m-%d"), LATITUDE=slice(-60, 10), LONGITUDE=slice(90, 180))
+    return apply_mask(ds.sel(TIME=date.strftime("%Y-%m-%d"), LATITUDE=slice(-60, 10), LONGITUDE=slice(90, 180)), "./OCmask.nc") 
     # return ds.sel(LATITUDE=slice(-50, 0), LONGITUDE=slice(110, 170))
 
 
@@ -197,6 +197,42 @@ def to_json_meta(dataset_in, filename):
             "vRange": [dataset_in.VCUR.min().values.item(), dataset_in.VCUR.max().values.item()],
             'valueRange': [dataset_in.GSLA.min().values.item(), dataset_in.GSLA.max().values.item()]
         }, f, indent=4)
+
+
+def apply_mask(dataset, mask_file):
+    """
+    Apply ocean mask to filter out anomalous data points.
+
+    Args:
+        dataset: xarray Dataset with GSLA variable
+        mask_file: Path to netCDF file containing OCmask variable (1.0 = valid, others = invalid)
+
+    Returns:
+        xarray Dataset with mask applied (invalid points set to NaN)
+    """
+    try:
+        with xr.open_dataset(mask_file) as mask_ds:
+            if 'OCmask' not in mask_ds:
+                return dataset
+
+            ocean_mask = mask_ds['OCmask']
+
+            # Rename mask coordinates to match dataset (lat/lon -> LATITUDE/LONGITUDE)
+            if 'lat' in ocean_mask.coords and 'lon' in ocean_mask.coords:
+                ocean_mask = ocean_mask.rename({'lat': 'LATITUDE', 'lon': 'LONGITUDE'})
+
+            # Align mask with dataset and apply (keep only where mask == 1.0)
+            mask_aligned = ocean_mask.reindex_like(dataset, method='nearest', tolerance=0.15)
+
+            # Apply mask: set all variables to NaN where mask != 1.0
+            valid = mask_aligned == 1.0
+            for var in dataset.data_vars:
+                dataset[var] = dataset[var].where(valid)
+
+        return dataset
+    except Exception as e:
+        print(f"Error applying mask from {mask_file}: {e}")
+        raise
 
 
 

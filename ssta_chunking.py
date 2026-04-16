@@ -31,8 +31,15 @@ from PIL import Image
 
 # ── LOD grid definitions ─────────────────────────────────────────────────────
 LOD_GRIDS: dict[int, tuple[int, int]] = {
-    1: (3, 3),   # 9 chunks   total resolution 720 × 576
-    2: (6, 5),   # 30 chunks  total resolution 1440 × 1152
+    1: (3, 3),    #   9 chunks  — 720  × 576   ~3.7× downsample
+    2: (6, 5),    #  30 chunks  — 1440 × 960   ~1.9× downsample
+    3: (12, 10),  # 120 chunks  — 2880 × 1920  ≈ native resolution (~0.02°/px)
+}
+# Minimum map zoom level at which each LOD should be loaded.
+# LOD1 is the default (no threshold); higher LODs activate when the user zooms in.
+LOD_ZOOM_THRESHOLDS: dict[int, int] = {
+    2: 5,
+    3: 6,
 }
 CHUNK_PX = (240, 192)   # (width, height) in data pixels
 PADDING  = 1            # pixels of overlap on each side → stored chunk is 242 × 194
@@ -196,6 +203,7 @@ def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
                 "chunkPx": list(CHUNK_PX),
                 "storedPx": [CHUNK_PX[0] + 2 * PADDING, CHUNK_PX[1] + 2 * PADDING],
                 "padding": PADDING,
+                **( {"zoomThreshold": LOD_ZOOM_THRESHOLDS[lod]} if lod in LOD_ZOOM_THRESHOLDS else {} ),
             }
             for lod in LOD_GRIDS
         },
@@ -222,6 +230,7 @@ def create_ssta_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None
     print("Generating chunks ...")
     to_chunk_png(ds, save_dir, lod=1)
     to_chunk_png(ds, save_dir, lod=2)
+    to_chunk_png(ds, save_dir, lod=3)
     to_manifest(ds, save_dir)
 
     print("Done.")

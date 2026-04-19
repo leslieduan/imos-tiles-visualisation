@@ -27,11 +27,11 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
-from ssta_chunking import create_ssta_chunks_for_date
-from gsla_chunking import create_chunks_for_date
+from .ssta_chunking import create_ssta_chunks_for_date
+from .gsla_chunking import create_chunks_for_date
 
 
-BASE_DIR = Path(__file__).parent / "generated-images"
+BASE_DIR = Path(__file__).parent.parent.parent / "generated-images"
 
 logging.basicConfig(
     level=logging.INFO,

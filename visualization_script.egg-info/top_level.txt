@@ -1,3 +1,0 @@
-daily_pipeline
-gsla_chunking
-ssta_chunking

@@ -1,2 +1,0 @@
-[console_scripts]
-visualization-script = daily_pipeline:main

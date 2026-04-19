@@ -22,6 +22,6 @@ echo "=== $(date '+%Y-%m-%d %H:%M:%S') starting ===" | tee -a "${LOG_FILE}"
 # Run the pipeline (stdout + stderr both go to log and terminal)
 S3_BUCKET="${S3_BUCKET}" \
 S3_PREFIX="${S3_PREFIX}" \
-uv run "${SCRIPT_DIR}/daily_pipeline.py" "$@" 2>&1 | tee -a "${LOG_FILE}"
+uv run imos-live-visualization "$@" 2>&1 | tee -a "${LOG_FILE}"
 
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') finished ===" | tee -a "${LOG_FILE}"

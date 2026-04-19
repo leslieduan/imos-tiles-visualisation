@@ -23,17 +23,21 @@ Output is written to `generated-images/YY-MM-DD/` and optionally uploaded to S3.
 uv sync
 ```
 
+> **Note:** No need to activate a virtual environment. `uv run` automatically uses the `.venv` it manages,
+> directly invoking the correct Python interpreter without requiring `source .venv/bin/activate` first.
+> The venv still exists — uv just handles it for you.
+
 ## Usage
 
 ```bash
 # Process 3 days ago (default)
-uv run visualization-script
+uv run imos-live-visualization
 
 # Process a specific date
-uv run visualization-script --date 2026-04-15
+uv run imos-live-visualization --date 2026-04-15
 
 # With S3 upload
-uv run visualization-script --date 2026-04-15 --s3-bucket my-bucket --s3-prefix ocean-data
+uv run imos-live-visualization --date 2026-04-15 --s3-bucket my-bucket --s3-prefix ocean-data
 ```
 
 S3 settings can also be set via environment variables:
@@ -41,7 +45,7 @@ S3 settings can also be set via environment variables:
 ```bash
 export S3_BUCKET=my-bucket
 export S3_PREFIX=ocean-data
-uv run visualization-script
+uv run imos-live-visualization
 ```
 
 ## Run via shell script
@@ -55,16 +59,17 @@ Logs are written to `logs/pipeline_YYYY-MM-DD.log`.
 ## Run individual chunking scripts
 
 ```bash
-uv run gsla_chunking.py   # processes 3 days ago
-uv run ssta_chunking.py   # processes 3 days ago
+uv run -m imos_live_visualization.gsla_chunking   # processes 3 days ago
+uv run -m imos_live_visualization.ssta_chunking   # processes 3 days ago
 ```
 
 ## Project structure
 
 ```
-daily_pipeline.py    — entry point; orchestrates SSTA + GSLA chunking and S3 upload
-gsla_chunking.py     — downloads GSLA data, generates ocean current + sea level anomaly chunks
-ssta_chunking.py     — downloads SSTA data, generates sea surface temperature anomaly chunks
+src/imos_live_visualization/
+  daily_pipeline.py  — entry point; orchestrates SSTA + GSLA chunking and S3 upload
+  gsla_chunking.py   — downloads GSLA data, generates ocean current + sea level anomaly chunks
+  ssta_chunking.py   — downloads SSTA data, generates sea surface temperature anomaly chunks
 run_daily.sh         — shell wrapper for cron or manual runs
 pyproject.toml       — dependencies and project metadata
 ```

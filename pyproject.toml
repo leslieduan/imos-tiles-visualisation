@@ -1,5 +1,5 @@
 [project]
-name = "visualization-script"
+name = "imos-live-visualization"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
@@ -14,10 +14,10 @@ dependencies = [
 ]
 
 [project.scripts]
-visualization-script = "daily_pipeline:main"
+imos-live-visualization = "imos_live_visualization.daily_pipeline:main"
 
 [tool.uv]
 package = true
 
-[tool.setuptools]
-py-modules = ["daily_pipeline", "gsla_chunking", "ssta_chunking"]
+[tool.setuptools.packages.find]
+where = ["src"]

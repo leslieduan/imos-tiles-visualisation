@@ -123,6 +123,42 @@ def _extract_chunk(
     return chunk  # shape: (ch + 2*PADDING, cw + 2*PADDING)
 
 
+# ── JSON value export ─────────────────────────────────────────────────────────
+
+def to_ssta_data(dataset_in: xr.Dataset, filename: Path) -> None:
+    """
+    Convert sst_anom_mosaic to a 2-d array with lat/lon bounds.
+    """
+    try:
+        lat_min, lat_max = float(dataset_in.lat.min().values), float(dataset_in.lat.max().values)
+        lat_offset = 0.5 * (lat_max - lat_min) / len(dataset_in.lat)
+        lon_min, lon_max = float(dataset_in.lon.min().values), float(dataset_in.lon.max().values)
+        lon_offset = 0.5 * (lon_max - lon_min) / len(dataset_in.lon)
+
+        ds = dataset_in.squeeze()
+        ds = ds.reindex(lat=list(reversed(ds.lat)))
+
+        values = ds.sst_anom_mosaic.fillna(0.).values
+        rounded = [[round(float(v), 2) for v in row] for row in values]
+
+        output = {
+            "width": ds.sizes["lon"],
+            "height": ds.sizes["lat"],
+            "latRange": [lat_min - lat_offset, lat_max + lat_offset],
+            "lonRange": [lon_min - lon_offset, lon_max + lon_offset],
+            "data": rounded,
+        }
+
+        with open(filename, "w") as f:
+            json.dump(output, f, separators=(',', ':'))
+
+        logger.info("  json value: %s", filename)
+
+    except Exception as e:
+        logger.error("Error creating data JSON %s: %s", filename, e)
+        raise
+
+
 # ── Main generators ───────────────────────────────────────────────────────────
 
 def to_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None:
@@ -235,12 +271,19 @@ def create_ssta_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None
     to_chunk_png(ds, save_dir, lod=2)
     to_chunk_png(ds, save_dir, lod=3)
     to_manifest(ds, save_dir)
+    to_ssta_data(ds, save_dir / "ssta_data.json")
 
     logger.info("Done.")
 
 
 if __name__ == "__main__":
+    # this basicConfig is to enable logging when directly running this script; 
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)-8s %(name)s - %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
     create_ssta_chunks_for_date(
-        date=datetime.datetime.strptime("26-01-01", "%y-%m-%d"),
+        date=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1),
         base_dir=Path("./generated-images"),
     )

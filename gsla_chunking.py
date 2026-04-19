@@ -126,6 +126,55 @@ def _extract_chunk(
     return chunk  # shape: (ch + 2*PADDING, cw + 2*PADDING)
 
 
+# ── JSON value export ─────────────────────────────────────────────────────────
+
+def to_gsla_data(dataset_in: xr.Dataset, filename: Path) -> None:
+    """
+    Convert to a 2-d array including original ucur, vcur and gsla value.
+    """
+    try:
+        lat_min, lat_max = dataset_in.LATITUDE.min().values.item(), dataset_in.LATITUDE.max().values.item()
+        lat_offset = 0.5 * (lat_max - lat_min) / len(dataset_in.LATITUDE)
+        lon_min, lon_max = dataset_in.LONGITUDE.min().values.item(), dataset_in.LONGITUDE.max().values.item()
+        lon_offset = 0.5 * (lon_max - lon_min) / len(dataset_in.LONGITUDE)
+
+        dataset_in["UCUR_NEW"] = dataset_in.UCUR.fillna(0.)
+        dataset_in["VCUR_NEW"] = dataset_in.VCUR.fillna(0.)
+        dataset_in["GSLA_NEW"] = dataset_in.GSLA.fillna(0.)
+        dataset_in = dataset_in.squeeze()
+
+        dataset_in = dataset_in.reindex(LATITUDE=list(reversed(dataset_in.LATITUDE)))
+
+        u = dataset_in["UCUR_NEW"].values
+        v = dataset_in["VCUR_NEW"].values
+        gsla = dataset_in["GSLA_NEW"].values
+
+        speed = np.sqrt(u * u + v * v)
+        direction = np.arctan2(v, u) * 180 / np.pi
+        direction = np.where(direction < 0, direction + 360, direction)
+
+        combined = np.stack((speed, direction, gsla), axis=-1).tolist()
+        rounded = [[[round(speed, 2), round(direction, 2), round(gsla, 2)]
+                    for speed, direction, gsla in row] for row in combined]
+
+        output = {
+            "width": dataset_in.sizes["LONGITUDE"],
+            "height": dataset_in.sizes["LATITUDE"],
+            "latRange": [lat_min - lat_offset, lat_max + lat_offset],
+            "lonRange": [lon_min - lon_offset, lon_max + lon_offset],
+            "data": rounded,
+        }
+
+        with open(filename, "w") as f:
+            json.dump(output, f, separators=(',', ':'))
+
+        logger.info("  json value: %s", filename)
+
+    except Exception as e:
+        logger.error("Error creating data JSON %s: %s", filename, e)
+        raise
+
+
 # ── Main generators ───────────────────────────────────────────────────────────
 
 def to_ocean_current_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None:
@@ -311,12 +360,19 @@ def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     to_ocean_current_chunk_png(ds, save_dir, lod=1)
     to_sea_level_anomaly_chunk_png(ds, save_dir, lod=1)
     to_manifest(ds, save_dir)
+    to_gsla_data(ds, save_dir / "gsla_data.json")
 
     logger.info("Done.")
 
 
 if __name__ == "__main__":
+    # this basicConfig is to enable logging when directly running this script; 
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)-8s %(name)s - %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
     create_chunks_for_date(
-        date=datetime.datetime.strptime("26-01-01", "%y-%m-%d"),
+        date=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1),
         base_dir=Path("./generated-images"),
     )

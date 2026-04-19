@@ -10,6 +10,7 @@ dependencies = [
     "pillow",
     "s3fs",
     "scipy",
+    "python-dotenv",
     "xarray",
 ]
 

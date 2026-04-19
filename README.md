@@ -35,17 +35,13 @@ uv run imos-live-visualization
 
 # Process a specific date
 uv run imos-live-visualization --date 2026-04-15
-
-# With S3 upload
-uv run imos-live-visualization --date 2026-04-15 --s3-bucket my-bucket --s3-prefix ocean-data
 ```
 
-S3 settings can also be set via environment variables:
+S3 settings are configured via `.env` in the project root:
 
-```bash
-export S3_BUCKET=my-bucket
-export S3_PREFIX=ocean-data
-uv run imos-live-visualization
+```env
+S3_BUCKET=my-bucket
+S3_PREFIX=ocean-data
 ```
 
 ## Run via shell script

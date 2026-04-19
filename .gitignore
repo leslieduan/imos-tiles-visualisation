@@ -1,6 +1,7 @@
 visualization-venv/
 .venv/
 *.egg-info/
+.env
 generated-images/
 __pycache__/
 *.pyc

@@ -5,14 +5,12 @@ Daily pipeline: generate SSTA and GSLA chunks for a given date, then upload
 the results to an S3 bucket.
 
 Usage:
-    python daily_pipeline.py                         # process yesterday
-    python daily_pipeline.py --date 2026-04-15      # process a specific date
-    python daily_pipeline.py --date 2026-04-15 --s3-bucket my-bucket --s3-prefix ocean-data
+    imos-live-visualization                    # process 3 days ago
+    imos-live-visualization --date 2026-04-15  # process a specific date
 
-Environment variables (alternative to CLI flags):
+Configuration (.env or environment variables):
     S3_BUCKET   — target S3 bucket name
     S3_PREFIX   — optional key prefix inside the bucket (default: "")
-    AWS_PROFILE — AWS profile to use (optional)
 
 AWS credentials must be configured (via ~/.aws/credentials, env vars, or IAM role).
 """
@@ -26,6 +24,9 @@ from pathlib import Path
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
+from dotenv import load_dotenv
+
+load_dotenv()
 
 from .ssta_chunking import create_ssta_chunks_for_date
 from .gsla_chunking import create_chunks_for_date
@@ -81,17 +82,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--date",
         default=None,
-        help="Date to process in YYYY-MM-DD format (default: yesterday)",
-    )
-    parser.add_argument(
-        "--s3-bucket",
-        default=os.environ.get("S3_BUCKET"),
-        help="S3 bucket to upload results to (or set S3_BUCKET env var)",
-    )
-    parser.add_argument(
-        "--s3-prefix",
-        default=os.environ.get("S3_PREFIX", ""),
-        help="Key prefix inside the S3 bucket (default: empty)",
+        help="Date to process in YYYY-MM-DD format (default: 3 days ago)",
     )
     return parser.parse_args()
 
@@ -99,7 +90,6 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    # Resolve date
     if args.date:
         date = datetime.datetime.strptime(args.date, "%Y-%m-%d")
     else:
@@ -124,16 +114,19 @@ def main() -> None:
         sys.exit(1)
 
     # ── 2. Upload to S3 ───────────────────────────────────────────────────────
-    if not args.s3_bucket:
-        logger.info("No S3 bucket specified (--s3-bucket / S3_BUCKET). Skipping upload.")
+    s3_bucket = os.environ.get("S3_BUCKET")
+    s3_prefix = os.environ.get("S3_PREFIX", "")
+
+    if not s3_bucket:
+        logger.info("No S3_BUCKET set in .env. Skipping upload.")
         return
 
     local_dir = BASE_DIR / date.strftime("%y-%m-%d")
-    prefix = f"{args.s3_prefix}/{date.strftime('%y-%m-%d')}" if args.s3_prefix else date.strftime("%y-%m-%d")
+    prefix = f"{s3_prefix}/{date.strftime('%y-%m-%d')}" if s3_prefix else date.strftime("%y-%m-%d")
 
-    logger.info("--- Uploading to s3://%s/%s/ ---", args.s3_bucket, prefix)
+    logger.info("--- Uploading to s3://%s/%s/ ---", s3_bucket, prefix)
     try:
-        count = upload_dir_to_s3(local_dir, args.s3_bucket, prefix)
+        count = upload_dir_to_s3(local_dir, s3_bucket, prefix)
         logger.info("Uploaded %d files.", count)
     except (BotoCoreError, ClientError) as exc:
         logger.error("S3 upload failed: %s", exc)

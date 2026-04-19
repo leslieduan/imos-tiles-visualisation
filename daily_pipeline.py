@@ -103,7 +103,7 @@ def main() -> None:
     if args.date:
         date = datetime.datetime.strptime(args.date, "%Y-%m-%d")
     else:
-        date = datetime.datetime.utcnow() - datetime.timedelta(days=1)
+        date = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3)
 
     date_str = date.strftime("%Y-%m-%d")
     logger.info("=== Daily pipeline for %s ===", date_str)

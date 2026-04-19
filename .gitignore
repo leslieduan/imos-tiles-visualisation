@@ -1,4 +1,5 @@
 visualization-venv/
+.venv/
 generated-images/
 __pycache__/
 *.pyc

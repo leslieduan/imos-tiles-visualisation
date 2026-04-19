@@ -373,6 +373,6 @@ if __name__ == "__main__":
         datefmt="%Y-%m-%d %H:%M:%S",
     )
     create_chunks_for_date(
-        date=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1),
+        date=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3),
         base_dir=Path("./generated-images"),
     )

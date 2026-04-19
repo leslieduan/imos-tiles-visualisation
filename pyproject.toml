@@ -1,0 +1,14 @@
+[project]
+name = "visualization-script"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "boto3",
+    "h5netcdf",
+    "h5py",
+    "numpy",
+    "pillow",
+    "s3fs",
+    "scipy",
+    "xarray",
+]

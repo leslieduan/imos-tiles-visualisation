@@ -24,7 +24,10 @@ Chunk coordinate system:
 
 import datetime
 import json
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 import numpy as np
 import s3fs
@@ -187,7 +190,7 @@ def to_ocean_current_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
 
-    print(f"  LOD{lod}: saved {saved} chunks ({grid_cols}×{grid_rows}) to {base_dir / 'ocean_current'}")
+    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / "ocean_current")
 
 
 def to_sea_level_anomaly_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None:
@@ -237,7 +240,7 @@ def to_sea_level_anomaly_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> 
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
 
-    print(f"  LOD{lod}: saved {saved} overlay chunks ({grid_cols}×{grid_rows}) to {base_dir / 'sea_level_anomaly'}")
+    logger.info("  LOD%d: saved %d overlay chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / "sea_level_anomaly")
 
 
 def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
@@ -286,7 +289,7 @@ def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         with open(out_path, "w") as f:
             json.dump(manifest, f, indent=2)
-        print(f"  manifest: {out_path}")
+        logger.info("  manifest: %s", out_path)
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
@@ -298,18 +301,18 @@ def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     Existing non-atlas outputs (gsla_input.png, gsla_meta.json, etc.) are
     produced by gsla.py and are not touched here.
     """
-    print(f"Loading GSLA dataset for {date.strftime('%Y-%m-%d')} ...")
+    logger.info("Loading GSLA dataset for %s ...", date.strftime("%Y-%m-%d"))
     ds = get_dataset(date)
 
     save_dir = base_dir / date.strftime("%y-%m-%d")
     save_dir.mkdir(parents=True, exist_ok=True)
 
-    print("Generating chunks ...")
+    logger.info("Generating chunks ...")
     to_ocean_current_chunk_png(ds, save_dir, lod=1)
     to_sea_level_anomaly_chunk_png(ds, save_dir, lod=1)
     to_manifest(ds, save_dir)
 
-    print("Done.")
+    logger.info("Done.")
 
 
 if __name__ == "__main__":

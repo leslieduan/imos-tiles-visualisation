@@ -22,7 +22,10 @@ Chunk coordinate system:
 
 import datetime
 import json
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 import numpy as np
 import s3fs
@@ -175,7 +178,7 @@ def to_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None:
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
 
-    print(f"  LOD{lod}: saved {saved} chunks ({grid_cols}×{grid_rows}) to {base_dir / 'ssta'}")
+    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / "ssta")
 
 
 def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
@@ -214,26 +217,26 @@ def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
     with open(out_path, "w") as f:
         json.dump(manifest, f, indent=2)
 
-    print(f"  manifest: {out_path}")
+    logger.info("  manifest: %s", out_path)
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 def create_ssta_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     """Generate all LOD chunk PNGs and manifest for a single date."""
-    print(f"Loading SSTA dataset for {date.strftime('%Y-%m-%d')} ...")
+    logger.info("Loading SSTA dataset for %s ...", date.strftime("%Y-%m-%d"))
     ds = get_dataset(date)
 
     save_dir = base_dir / date.strftime("%y-%m-%d")
     save_dir.mkdir(parents=True, exist_ok=True)
 
-    print("Generating chunks ...")
+    logger.info("Generating chunks ...")
     to_chunk_png(ds, save_dir, lod=1)
     to_chunk_png(ds, save_dir, lod=2)
     to_chunk_png(ds, save_dir, lod=3)
     to_manifest(ds, save_dir)
 
-    print("Done.")
+    logger.info("Done.")
 
 
 if __name__ == "__main__":

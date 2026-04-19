@@ -1,0 +1,8 @@
+boto3
+h5netcdf
+h5py
+numpy
+pillow
+s3fs
+scipy
+xarray

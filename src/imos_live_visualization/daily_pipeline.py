@@ -33,13 +33,24 @@ from .gsla_chunking import create_chunks_for_date
 
 
 BASE_DIR = Path(__file__).parent.parent.parent / "generated-images"
+LOG_DIR = Path(__file__).parent.parent.parent / "logs"
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)-8s %(name)s - %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-    stream=sys.stdout,
-)
+def _setup_logging() -> None:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    log_file = LOG_DIR / f"pipeline_{datetime.date.today()}.log"
+    fmt = "%(asctime)s %(levelname)-8s %(name)s - %(message)s"
+    datefmt = "%Y-%m-%d %H:%M:%S"
+    logging.basicConfig(
+        level=logging.INFO,
+        format=fmt,
+        datefmt=datefmt,
+        handlers=[
+            logging.StreamHandler(sys.stdout),
+            logging.FileHandler(log_file),
+        ],
+    )
+
+_setup_logging()
 logger = logging.getLogger(__name__)
 
 

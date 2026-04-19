@@ -2,6 +2,7 @@ visualization-venv/
 .venv/
 *.egg-info/
 .env
+logs/
 generated-images/
 __pycache__/
 *.pyc

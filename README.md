@@ -44,13 +44,24 @@ S3_BUCKET=my-bucket
 S3_PREFIX=ocean-data
 ```
 
-## Run via shell script
+## Logs
 
-```bash
-./run_daily.sh
+Logs are written to `logs/pipeline_YYYY-MM-DD.log` (one file per day). Each line includes a timestamp, level, and module name:
+
+```
+2026-04-19 18:36:48 INFO     imos_live_visualization.gsla_chunking - Generating chunks ...
+2026-04-19 18:36:49 ERROR    imos_live_visualization.gsla_chunking - GSLA chunking failed: ...
 ```
 
-Logs are written to `logs/pipeline_YYYY-MM-DD.log`.
+To check the latest log:
+```bash
+cat logs/pipeline_$(date +%Y-%m-%d).log
+```
+
+To watch it live while running:
+```bash
+tail -f logs/pipeline_$(date +%Y-%m-%d).log
+```
 
 ## Run individual chunking scripts
 
@@ -66,7 +77,6 @@ src/imos_live_visualization/
   daily_pipeline.py  — entry point; orchestrates SSTA + GSLA chunking and S3 upload
   gsla_chunking.py   — downloads GSLA data, generates ocean current + sea level anomaly chunks
   ssta_chunking.py   — downloads SSTA data, generates sea surface temperature anomaly chunks
-run_daily.sh         — shell wrapper for cron or manual runs
 pyproject.toml       — dependencies and project metadata
 ```
 

@@ -28,8 +28,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from .ssta_chunking import create_ssta_chunks_for_date
-from .gsla_chunking import create_chunks_for_date
+from .ssta_chunking import create_ssta_chunks_for_date, SSTA
+from .gsla_chunking import create_chunks_for_date, OCEAN_CURRENT, SEA_LEVEL_ANOMALY
 
 
 BASE_DIR = Path(__file__).parent.parent.parent / "generated-images"
@@ -132,13 +132,18 @@ def main() -> None:
         logger.info("No S3_BUCKET set in .env. Skipping upload.")
         return
 
-    local_dir = BASE_DIR / date.strftime("%y-%m-%d")
-    prefix = f"{s3_prefix}/{date.strftime('%y-%m-%d')}" if s3_prefix else date.strftime("%y-%m-%d")
+    date_str = date.strftime("%y-%m-%d")
+    products = [SSTA, OCEAN_CURRENT, SEA_LEVEL_ANOMALY]
 
-    logger.info("--- Uploading to s3://%s/%s/ ---", s3_bucket, prefix)
+    logger.info("--- Uploading to s3://%s/ ---", s3_bucket)
+    total = 0
     try:
-        count = upload_dir_to_s3(local_dir, s3_bucket, prefix)
-        logger.info("Uploaded %d files.", count)
+        for product in products:
+            local_dir = BASE_DIR / product / date_str
+            prefix = f"{s3_prefix}/{product}/{date_str}" if s3_prefix else f"{product}/{date_str}"
+            count = upload_dir_to_s3(local_dir, s3_bucket, prefix)
+            total += count
+        logger.info("Uploaded %d files.", total)
     except (BotoCoreError, ClientError) as exc:
         logger.error("S3 upload failed: %s", exc)
         sys.exit(1)

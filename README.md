@@ -6,10 +6,10 @@ Daily pipeline that downloads IMOS ocean data, generates WebGL atlas chunks, and
 
 Each run processes one date and produces:
 
-- **SSTA** (sea surface temperature anomaly) — LOD1/2/3 PNG chunks + `ssta_data.json` + manifest
-- **GSLA** (sea level anomaly + ocean current) — LOD1 PNG chunks + `gsla_data.json` + manifest
+- **SSTA** (sea surface temperature anomaly) — LOD1/2/3 PNG chunks + `data.json` + manifest
+- **GSLA** (sea level anomaly + ocean current) — LOD1 PNG chunks + `data.json` + manifest per layer
 
-Output is written to `generated-images/YY-MM-DD/` and optionally uploaded to S3.
+Output is written to `generated-images/{product}/{YY-MM-DD}/` and optionally uploaded to S3.
 
 ## Requirements
 
@@ -43,6 +43,16 @@ S3 settings are configured via `.env` in the project root:
 S3_BUCKET=my-bucket
 S3_PREFIX=ocean-data
 ```
+
+All files generated for that date are uploaded, mirroring the local structure:
+
+```
+s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YY-MM-DD}/manifest.json
+s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YY-MM-DD}/data.json
+s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YY-MM-DD}/{lod}_{cx}_{cy}.png
+```
+
+If `S3_BUCKET` is not set, the upload step is skipped.
 
 ## Logs
 
@@ -82,18 +92,25 @@ pyproject.toml       — dependencies and project metadata
 
 ## Output layout
 
+Each product owns its own timeline, so products with different temporal resolution (daily, hourly, etc.) can coexist independently.
+
 ```
 generated-images/
-  YY-MM-DD/
-    ssta/
+  {SSTA}/
+    YY-MM-DD/
       manifest.json
-      ssta_{lod}_{cx}_{cy}.png
-      ssta_data.json
-    ocean_current/
+      data.json
+      {lod}_{cx}_{cy}.png
+  {OCEAN_CURRENT}/
+    YY-MM-DD/
       manifest.json
-      ocean_current_{lod}_{cx}_{cy}.png
-    sea_level_anomaly/
+      data.json       — speed/direction per grid cell
+      {lod}_{cx}_{cy}.png
+  {SEA_LEVEL_ANOMALY}/
+    YY-MM-DD/
       manifest.json
-      sea_level_anomaly_{lod}_{cx}_{cy}.png
-      gsla_data.json
+      data.json       — gsla value per grid cell
+      {lod}_{cx}_{cy}.png
 ```
+
+Where `{SSTA}`, `{OCEAN_CURRENT}`, and `{SEA_LEVEL_ANOMALY}` are the constants defined in each chunking module.

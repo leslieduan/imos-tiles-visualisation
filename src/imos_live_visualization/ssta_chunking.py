@@ -2,17 +2,21 @@
 """
 SSTA Atlas chunk generator for IMOS sea-surface temperature anomaly data.
 
-Produces per-LOD PNG chunks consumed by the WebGL Atlas renderer.
+Produces per-LOD PNG chunks and a data JSON file consumed by the WebGL Atlas renderer.
 
 Output layout:
-  {base_dir}/ssta/manifest.json
-  {base_dir}/ssta/ssta_{lod}_{cx}_{cy}.png
+  {base_dir}/{SSTA}/manifest.json
+  {base_dir}/{SSTA}/{lod}_{cx}_{cy}.png
+  {base_dir}/{SSTA}/data.json
 
-PNG channel encoding (matches existing ssta.py to_overlay_input format):
+PNG channel encoding:
   R = bits 23-16 of 24-bit normalised value
   G = bits 15-8  of 24-bit normalised value
   B = bits  7-0  of 24-bit normalised value
   A = ocean mask (255 = valid ocean, 0 = land / no-data); RGB zeroed where A=0
+
+data.json encoding:
+  ssta — [[sst_anom], ...]  (°C anomaly values)
 
 Chunk coordinate system:
   cx = 0 is the westernmost column
@@ -33,6 +37,8 @@ import xarray as xr
 from PIL import Image
 
 # ── LOD grid definitions ─────────────────────────────────────────────────────
+SSTA = "austemp_sst_anomaly_sst_anom_mosaic"
+
 LOD_GRIDS: dict[int, tuple[int, int]] = {
     1: (3, 3),    #   9 chunks  — 720  × 576   ~3.7× downsample
     2: (6, 5),    #  30 chunks  — 1440 × 960   ~1.9× downsample
@@ -125,10 +131,12 @@ def _extract_chunk(
 
 # ── JSON value export ─────────────────────────────────────────────────────────
 
-def to_ssta_data(dataset_in: xr.Dataset, filename: Path) -> None:
+def to_ssta_data(dataset_in: xr.Dataset, base_dir: Path) -> None:
     """
-    Convert sst_anom_mosaic to a 2-d array with lat/lon bounds.
+    Write ssta/data.json consumed by the frontend.
     """
+    out_path = base_dir / SSTA / "data.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         lat_min, lat_max = float(dataset_in.lat.min().values), float(dataset_in.lat.max().values)
         lat_offset = 0.5 * (lat_max - lat_min) / len(dataset_in.lat)
@@ -149,13 +157,13 @@ def to_ssta_data(dataset_in: xr.Dataset, filename: Path) -> None:
             "data": rounded,
         }
 
-        with open(filename, "w") as f:
+        with open(out_path, "w") as f:
             json.dump(output, f, separators=(',', ':'))
 
-        logger.info("  json value: %s", filename)
+        logger.info("  json value: %s", out_path)
 
     except Exception as e:
-        logger.error("Error creating data JSON %s: %s", filename, e)
+        logger.error("Error creating data JSON %s: %s", out_path, e)
         raise
 
 
@@ -208,13 +216,13 @@ def to_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None:
             # Premultiplied alpha: zero RGB where land/no-data
             img_array[chunk_m == 0, :3] = 0
 
-            out_path = base_dir / "ssta" / f"ssta_{lod}_{cx}_{cy}.png"
+            out_path = base_dir / SSTA / f"{lod}_{cx}_{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             # optimize=False: RGBA bytes must be written exactly as-is for shader decoding
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
 
-    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / "ssta")
+    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / SSTA)
 
 
 def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
@@ -248,7 +256,7 @@ def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
         },
     }
 
-    out_path = base_dir / "ssta" / "manifest.json"
+    out_path = base_dir / SSTA / "manifest.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(manifest, f, indent=2)
@@ -271,7 +279,7 @@ def create_ssta_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None
     to_chunk_png(ds, save_dir, lod=2)
     to_chunk_png(ds, save_dir, lod=3)
     to_manifest(ds, save_dir)
-    to_ssta_data(ds, save_dir / "ssta_data.json")
+    to_ssta_data(ds, save_dir)
 
     logger.info("Done.")
 

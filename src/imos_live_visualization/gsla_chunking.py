@@ -2,19 +2,30 @@
 """
 Wind field Atlas chunk generator for GSLA ocean current data.
 
-Produces per-LOD PNG chunks consumed by the WebGL Atlas renderer.
+Produces per-LOD PNG chunks and data JSON files consumed by the WebGL Atlas renderer.
 
 Output layout:
-  {base_dir}/ocean_current/manifest.json
-  {base_dir}/sea_level_anomaly/manifest.json
-  {base_dir}/ocean_current/ocean_current_{lod}_{cx}_{cy}.png
-  {base_dir}/sea_level_anomaly/sea_level_anomaly_{lod}_{cx}_{cy}.png
+  {base_dir}/{OCEAN_CURRENT}/manifest.json
+  {base_dir}/{OCEAN_CURRENT}/{lod}_{cx}_{cy}.png
+  {base_dir}/{OCEAN_CURRENT}/data.json
 
-PNG channel encoding (matches existing gsla.py to_png_input format):
+  {base_dir}/{SEA_LEVEL_ANOMALY}/manifest.json
+  {base_dir}/{SEA_LEVEL_ANOMALY}/{lod}_{cx}_{cy}.png
+  {base_dir}/{SEA_LEVEL_ANOMALY}/data.json
+
+PNG channel encoding — ocean_current chunks:
   R = U current component (8-bit, normalised across full region)
   G = V current component (8-bit, normalised across full region)
   B = ocean mask (255 = valid ocean, 0 = land / no-data)
   A = 255 (always — keeps premultiplied-alpha a no-op)
+
+PNG channel encoding — sea_level_anomaly chunks:
+  R/G/B = 24-bit normalised GSLA value (high→mid→low byte)
+  A     = ocean mask (255 = valid ocean, 0 = land / no-data, premultiplied)
+
+data.json encoding:
+  ocean_current  — [[speed, direction], ...]  (speed m/s, direction degrees 0–360)
+  sea_level_anomaly — [[gsla], ...]           (metres)
 
 Chunk coordinate system:
   cx = 0 is the westernmost column  (lon ~ 89.9°E)
@@ -38,6 +49,9 @@ from PIL import Image
 # Each LOD is described as (grid_cols, grid_rows).
 # CHUNK_PX is the data-pixel count per chunk before padding.
 # PADDING adds 1 real-data pixel on each edge for seamless bilinear filtering.
+OCEAN_CURRENT = "ocean_current_gsla_ucur_vcur"
+SEA_LEVEL_ANOMALY = "ocean_current_gsla_gsla"
+
 LOD_GRIDS: dict[int, tuple[int, int]] = {
     1: (2, 2),   # 4 chunks  — 480×384  ≈ original resolution (slight upsample)
 }
@@ -128,9 +142,12 @@ def _extract_chunk(
 
 # ── JSON value export ─────────────────────────────────────────────────────────
 
-def to_gsla_data(dataset_in: xr.Dataset, filename: Path) -> None:
+def to_gsla_data(dataset_in: xr.Dataset, base_dir: Path) -> None:
     """
-    Convert to a 2-d array including original ucur, vcur and gsla value.
+    Write per-layer data JSON files consumed by the frontend.
+
+    ocean_current/gsla_data.json      — speed/direction per grid cell.
+    sea_level_anomaly/gsla_data.json  — gsla value per grid cell.
     """
     try:
         lat_min, lat_max = dataset_in.LATITUDE.min().values.item(), dataset_in.LATITUDE.max().values.item()
@@ -153,25 +170,34 @@ def to_gsla_data(dataset_in: xr.Dataset, filename: Path) -> None:
         direction = np.arctan2(v, u) * 180 / np.pi
         direction = np.where(direction < 0, direction + 360, direction)
 
-        combined = np.stack((speed, direction, gsla), axis=-1).tolist()
-        rounded = [[[round(speed, 2), round(direction, 2), round(gsla, 2)]
-                    for speed, direction, gsla in row] for row in combined]
-
-        output = {
+        meta = {
             "width": dataset_in.sizes["LONGITUDE"],
             "height": dataset_in.sizes["LATITUDE"],
             "latRange": [lat_min - lat_offset, lat_max + lat_offset],
             "lonRange": [lon_min - lon_offset, lon_max + lon_offset],
-            "data": rounded,
         }
 
-        with open(filename, "w") as f:
-            json.dump(output, f, separators=(',', ':'))
+        ocean_current_data = [
+            [[round(s, 2), round(d, 2)] for s, d in row]
+            for row in np.stack((speed, direction), axis=-1).tolist()
+        ]
+        sea_level_anomaly_data = [
+            [round(g, 2) for g in row]
+            for row in gsla.tolist()
+        ]
 
-        logger.info("  json value: %s", filename)
+        for folder, data in [
+            (OCEAN_CURRENT, ocean_current_data),
+            (SEA_LEVEL_ANOMALY, sea_level_anomaly_data),
+        ]:
+            out_path = base_dir / folder / "data.json"
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(out_path, "w") as f:
+                json.dump({**meta, "data": data}, f, separators=(',', ':'))
+            logger.info("  json value: %s", out_path)
 
     except Exception as e:
-        logger.error("Error creating data JSON %s: %s", filename, e)
+        logger.error("Error creating data JSON in %s: %s", base_dir, e)
         raise
 
 
@@ -232,14 +258,14 @@ def to_ocean_current_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None
             img_array[:, :, 2] = chunk_m * 255  # B = ocean mask
             img_array[:, :, 3] = 255            # A = always opaque
 
-            out_path = base_dir / "ocean_current" / f"ocean_current_{lod}_{cx}_{cy}.png"
+            out_path = base_dir / OCEAN_CURRENT / f"{lod}_{cx}_{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             # optimize=False: do not reorder channels or apply colour-space transforms;
             # the RGBA bytes must be written exactly as-is so the shader can decode them.
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
 
-    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / "ocean_current")
+    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / OCEAN_CURRENT)
 
 
 def to_sea_level_anomaly_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None:
@@ -284,12 +310,12 @@ def to_sea_level_anomaly_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> 
             # Premultiplied alpha: zero RGB where land/no-data
             img_array[chunk_m == 0, :3] = 0
 
-            out_path = base_dir / "sea_level_anomaly" / f"sea_level_anomaly_{lod}_{cx}_{cy}.png"
+            out_path = base_dir / SEA_LEVEL_ANOMALY / f"{lod}_{cx}_{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
 
-    logger.info("  LOD%d: saved %d overlay chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / "sea_level_anomaly")
+    logger.info("  LOD%d: saved %d overlay chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / SEA_LEVEL_ANOMALY)
 
 
 def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
@@ -331,8 +357,8 @@ def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
     }
 
     for folder, manifest in [
-        ("ocean_current", ocean_current_manifest),
-        ("sea_level_anomaly", sea_level_anomaly_manifest),
+        (OCEAN_CURRENT, ocean_current_manifest),
+        (SEA_LEVEL_ANOMALY, sea_level_anomaly_manifest),
     ]:
         out_path = base_dir / folder / "manifest.json"
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -346,9 +372,6 @@ def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
 def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     """
     Generate all LOD chunk PNGs and manifest for a single date.
-
-    Existing non-atlas outputs (gsla_input.png, gsla_meta.json, etc.) are
-    produced by gsla.py and are not touched here.
     """
     logger.info("Loading GSLA dataset for %s ...", date.strftime("%Y-%m-%d"))
     ds = get_dataset(date)
@@ -360,7 +383,7 @@ def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     to_ocean_current_chunk_png(ds, save_dir, lod=1)
     to_sea_level_anomaly_chunk_png(ds, save_dir, lod=1)
     to_manifest(ds, save_dir)
-    to_gsla_data(ds, save_dir / "gsla_data.json")
+    to_gsla_data(ds, save_dir)
 
     logger.info("Done.")
 

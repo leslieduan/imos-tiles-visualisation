@@ -42,6 +42,7 @@ S3 settings are configured via `.env` in the project root:
 ```env
 S3_BUCKET=my-bucket
 S3_PREFIX=ocean-data
+AWS_PROFILE=your-aws-profile  # optional, defaults to [default] profile
 ```
 
 All files generated for that date are uploaded, mirroring the local structure:

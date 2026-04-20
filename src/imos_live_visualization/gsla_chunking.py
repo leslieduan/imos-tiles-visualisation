@@ -142,7 +142,7 @@ def _extract_chunk(
 
 # ── JSON value export ─────────────────────────────────────────────────────────
 
-def to_gsla_data(dataset_in: xr.Dataset, base_dir: Path) -> None:
+def to_gsla_data(dataset_in: xr.Dataset, base_dir: Path, date_str: str) -> None:
     """
     Write per-layer data JSON files consumed by the frontend.
 
@@ -190,7 +190,7 @@ def to_gsla_data(dataset_in: xr.Dataset, base_dir: Path) -> None:
             (OCEAN_CURRENT, ocean_current_data),
             (SEA_LEVEL_ANOMALY, sea_level_anomaly_data),
         ]:
-            out_path = base_dir / folder / "data.json"
+            out_path = base_dir / folder / date_str / "data.json"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             with open(out_path, "w") as f:
                 json.dump({**meta, "data": data}, f, separators=(',', ':'))
@@ -203,7 +203,7 @@ def to_gsla_data(dataset_in: xr.Dataset, base_dir: Path) -> None:
 
 # ── Main generators ───────────────────────────────────────────────────────────
 
-def to_ocean_current_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None:
+def to_ocean_current_chunk_png(ds: xr.Dataset, base_dir: Path, date_str: str, lod: int) -> None:
     """
     Slice the full-region UCUR/VCUR grid into per-chunk PNGs for the given LOD.
 
@@ -258,17 +258,17 @@ def to_ocean_current_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None
             img_array[:, :, 2] = chunk_m * 255  # B = ocean mask
             img_array[:, :, 3] = 255            # A = always opaque
 
-            out_path = base_dir / OCEAN_CURRENT / f"{lod}_{cx}_{cy}.png"
+            out_path = base_dir / OCEAN_CURRENT / date_str / f"{lod}_{cx}_{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             # optimize=False: do not reorder channels or apply colour-space transforms;
             # the RGBA bytes must be written exactly as-is so the shader can decode them.
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
 
-    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / OCEAN_CURRENT)
+    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / OCEAN_CURRENT / date_str)
 
 
-def to_sea_level_anomaly_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None:
+def to_sea_level_anomaly_chunk_png(ds: xr.Dataset, base_dir: Path, date_str: str, lod: int) -> None:
     """
     Slice the full-region GSLA (sea-level anomaly) grid into per-chunk PNGs for the given LOD.
 
@@ -310,15 +310,15 @@ def to_sea_level_anomaly_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> 
             # Premultiplied alpha: zero RGB where land/no-data
             img_array[chunk_m == 0, :3] = 0
 
-            out_path = base_dir / SEA_LEVEL_ANOMALY / f"{lod}_{cx}_{cy}.png"
+            out_path = base_dir / SEA_LEVEL_ANOMALY / date_str / f"{lod}_{cx}_{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
 
-    logger.info("  LOD%d: saved %d overlay chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / SEA_LEVEL_ANOMALY)
+    logger.info("  LOD%d: saved %d overlay chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / SEA_LEVEL_ANOMALY / date_str)
 
 
-def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
+def to_manifest(ds: xr.Dataset, base_dir: Path, date_str: str) -> None:
     """
     Write one manifest.json per layer, consumed by the frontend at startup.
 
@@ -360,7 +360,7 @@ def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
         (OCEAN_CURRENT, ocean_current_manifest),
         (SEA_LEVEL_ANOMALY, sea_level_anomaly_manifest),
     ]:
-        out_path = base_dir / folder / "manifest.json"
+        out_path = base_dir / folder / date_str / "manifest.json"
         out_path.parent.mkdir(parents=True, exist_ok=True)
         with open(out_path, "w") as f:
             json.dump(manifest, f, indent=2)
@@ -376,14 +376,13 @@ def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     logger.info("Loading GSLA dataset for %s ...", date.strftime("%Y-%m-%d"))
     ds = get_dataset(date)
 
-    save_dir = base_dir / date.strftime("%y-%m-%d")
-    save_dir.mkdir(parents=True, exist_ok=True)
+    date_str = date.strftime("%y-%m-%d")
 
     logger.info("Generating chunks ...")
-    to_ocean_current_chunk_png(ds, save_dir, lod=1)
-    to_sea_level_anomaly_chunk_png(ds, save_dir, lod=1)
-    to_manifest(ds, save_dir)
-    to_gsla_data(ds, save_dir)
+    to_ocean_current_chunk_png(ds, base_dir, date_str, lod=1)
+    to_sea_level_anomaly_chunk_png(ds, base_dir, date_str, lod=1)
+    to_manifest(ds, base_dir, date_str)
+    to_gsla_data(ds, base_dir, date_str)
 
     logger.info("Done.")
 

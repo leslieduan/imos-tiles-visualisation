@@ -131,11 +131,11 @@ def _extract_chunk(
 
 # ── JSON value export ─────────────────────────────────────────────────────────
 
-def to_ssta_data(dataset_in: xr.Dataset, base_dir: Path) -> None:
+def to_ssta_data(dataset_in: xr.Dataset, base_dir: Path, date_str: str) -> None:
     """
     Write ssta/data.json consumed by the frontend.
     """
-    out_path = base_dir / SSTA / "data.json"
+    out_path = base_dir / SSTA / date_str / "data.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         lat_min, lat_max = float(dataset_in.lat.min().values), float(dataset_in.lat.max().values)
@@ -169,7 +169,7 @@ def to_ssta_data(dataset_in: xr.Dataset, base_dir: Path) -> None:
 
 # ── Main generators ───────────────────────────────────────────────────────────
 
-def to_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None:
+def to_chunk_png(ds: xr.Dataset, base_dir: Path, date_str: str, lod: int) -> None:
     """
     Slice the full-region sst_anom_mosaic grid into per-chunk PNGs for the given LOD.
 
@@ -216,16 +216,16 @@ def to_chunk_png(ds: xr.Dataset, base_dir: Path, lod: int) -> None:
             # Premultiplied alpha: zero RGB where land/no-data
             img_array[chunk_m == 0, :3] = 0
 
-            out_path = base_dir / SSTA / f"{lod}_{cx}_{cy}.png"
+            out_path = base_dir / SSTA / date_str / f"{lod}_{cx}_{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             # optimize=False: RGBA bytes must be written exactly as-is for shader decoding
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
 
-    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / SSTA)
+    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / SSTA / date_str)
 
 
-def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
+def to_manifest(ds: xr.Dataset, base_dir: Path, date_str: str) -> None:
     """
     Write manifest.json consumed by the frontend at startup.
 
@@ -256,7 +256,7 @@ def to_manifest(ds: xr.Dataset, base_dir: Path) -> None:
         },
     }
 
-    out_path = base_dir / SSTA / "manifest.json"
+    out_path = base_dir / SSTA / date_str / "manifest.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(manifest, f, indent=2)
@@ -271,15 +271,14 @@ def create_ssta_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None
     logger.info("Loading SSTA dataset for %s ...", date.strftime("%Y-%m-%d"))
     ds = get_dataset(date)
 
-    save_dir = base_dir / date.strftime("%y-%m-%d")
-    save_dir.mkdir(parents=True, exist_ok=True)
+    date_str = date.strftime("%y-%m-%d")
 
     logger.info("Generating chunks ...")
-    to_chunk_png(ds, save_dir, lod=1)
-    to_chunk_png(ds, save_dir, lod=2)
-    to_chunk_png(ds, save_dir, lod=3)
-    to_manifest(ds, save_dir)
-    to_ssta_data(ds, save_dir)
+    to_chunk_png(ds, base_dir, date_str, lod=1)
+    to_chunk_png(ds, base_dir, date_str, lod=2)
+    to_chunk_png(ds, base_dir, date_str, lod=3)
+    to_manifest(ds, base_dir, date_str)
+    to_ssta_data(ds, base_dir, date_str)
 
     logger.info("Done.")
 

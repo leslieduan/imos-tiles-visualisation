@@ -144,7 +144,10 @@ def to_ssta_data(dataset_in: xr.Dataset, base_dir: Path, date_str: str) -> None:
         lon_offset = 0.5 * (lon_max - lon_min) / len(dataset_in.lon)
 
         ds = dataset_in.squeeze()
-        ds = ds.reindex(lat=list(reversed(ds.lat)))
+        # Sort north→south so data[0] = northernmost row, matching PNG chunk orientation.
+        # sortby is used instead of reversed() because it produces a guaranteed order
+        # regardless of whether the source file's lat is ascending or descending.
+        ds = ds.sortby("lat", ascending=False)
 
         values = ds.sst_anom_mosaic.fillna(0.).values
         rounded = [[round(float(v), 2) for v in row] for row in values]

@@ -160,7 +160,10 @@ def to_gsla_data(dataset_in: xr.Dataset, base_dir: Path, date_str: str) -> None:
         dataset_in["GSLA_NEW"] = dataset_in.GSLA.fillna(0.)
         dataset_in = dataset_in.squeeze()
 
-        dataset_in = dataset_in.reindex(LATITUDE=list(reversed(dataset_in.LATITUDE)))
+        # Sort north→south so data[0] = northernmost row, matching PNG chunk orientation.
+        # sortby is used instead of reversed() because it produces a guaranteed order
+        # regardless of whether the source file's LATITUDE is ascending or descending.
+        dataset_in = dataset_in.sortby("LATITUDE", ascending=False)
 
         u = dataset_in["UCUR_NEW"].values
         v = dataset_in["VCUR_NEW"].values

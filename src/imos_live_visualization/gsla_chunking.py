@@ -376,7 +376,7 @@ def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     logger.info("Loading GSLA dataset for %s ...", date.strftime("%Y-%m-%d"))
     ds = get_dataset(date)
 
-    date_str = date.strftime("%y-%m-%d")
+    date_str = date.strftime("%Y-%m-%d")
 
     logger.info("Generating chunks ...")
     to_ocean_current_chunk_png(ds, base_dir, date_str, lod=1)

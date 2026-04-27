@@ -1,3 +1,10 @@
+"""
+Product definitions for all IMOS atlas products.
+
+Each Product dataclass holds the S3 source path, variable name(s), LOD grid layout,
+zoom thresholds, and chunk/padding dimensions used by the chunking modules.
+"""
+
 from dataclasses import dataclass, field
 
 

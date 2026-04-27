@@ -8,8 +8,9 @@ Each run processes one date and produces:
 
 - **SSTA** (sea surface temperature anomaly) — LOD1/2/3 PNG chunks + `data.json` + manifest
 - **GSLA** (sea level anomaly + ocean current) — LOD1 PNG chunks + `data.json` + manifest per layer
+- **Marine Heatwave** — two products (`dhd_mosaic` and `ssta_mosaic`), each LOD1/2/3 PNG chunks + `data.json` + manifest
 
-Output is written to `generated-images/{product}/{YY-MM-DD}/` and optionally uploaded to S3.
+Output is written to `generated-images/{product}/{YYYY-MM-DD}/` and optionally uploaded to S3.
 
 ## Requirements
 
@@ -35,7 +36,15 @@ uv run imos-live-visualization
 
 # Process a specific date
 uv run imos-live-visualization --date 2026-04-15
+
+# Process an inclusive date range
+uv run imos-live-visualization --date-range 2026-04-01 2026-04-15
+
+# Process an explicit list of dates
+uv run imos-live-visualization --dates 2026-04-01 2026-04-05 2026-04-10
 ```
+
+For multi-date runs, chunking failures are logged and skipped; only successfully chunked dates are uploaded to S3. The process exits with code 1 if any date fails.
 
 S3 settings are configured via `.env` in the project root:
 
@@ -48,9 +57,9 @@ AWS_PROFILE=your-aws-profile  # optional, defaults to [default] profile
 All files generated for that date are uploaded, mirroring the local structure:
 
 ```
-s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YY-MM-DD}/manifest.json
-s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YY-MM-DD}/data.json
-s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YY-MM-DD}/{lod}_{cx}_{cy}.png
+s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YYYY-MM-DD}/manifest.json
+s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YYYY-MM-DD}/data.json
+s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
 ```
 
 If `S3_BUCKET` is not set, the upload step is skipped.
@@ -65,11 +74,13 @@ Logs are written to `logs/pipeline_YYYY-MM-DD.log` (one file per day). Each line
 ```
 
 To check the latest log:
+
 ```bash
 cat logs/pipeline_$(date +%Y-%m-%d).log
 ```
 
 To watch it live while running:
+
 ```bash
 tail -f logs/pipeline_$(date +%Y-%m-%d).log
 ```
@@ -77,18 +88,21 @@ tail -f logs/pipeline_$(date +%Y-%m-%d).log
 ## Run individual chunking scripts
 
 ```bash
-uv run -m imos_live_visualization.gsla_chunking   # processes 3 days ago
-uv run -m imos_live_visualization.ssta_chunking   # processes 3 days ago
+uv run -m imos_live_visualization.gsla_chunking              # processes 3 days ago
+uv run -m imos_live_visualization.ssta_chunking              # processes 3 days ago
+uv run -m imos_live_visualization.marine_heatwave_chunking   # processes 3 days ago
 ```
 
 ## Project structure
 
 ```
 src/imos_live_visualization/
-  daily_pipeline.py  — entry point; orchestrates SSTA + GSLA chunking and S3 upload
-  gsla_chunking.py   — downloads GSLA data, generates ocean current + sea level anomaly chunks
-  ssta_chunking.py   — downloads SSTA data, generates sea surface temperature anomaly chunks
-pyproject.toml       — dependencies and project metadata
+  daily_pipeline.py             — entry point; orchestrates SSTA + GSLA + MHW chunking and S3 upload
+  constants.py                  — Product dataclass and product constants (SST_ANOM_MOSAIC, OCEAN_CURRENT, SEA_LEVEL_ANOMALY, MARINE_HEATWAVE_DHD_MOSAIC, MARINE_HEATWAVE_SSTA_MOSAIC)
+  gsla_chunking.py              — downloads GSLA data, generates ocean current + sea level anomaly chunks
+  ssta_chunking.py              — downloads SSTA data, generates sea surface temperature anomaly chunks
+  marine_heatwave_chunking.py   — downloads AusTemp Marine Heatwave data, generates dhd_mosaic + ssta_mosaic chunks
+pyproject.toml                  — dependencies and project metadata
 ```
 
 ## Output layout
@@ -97,21 +111,31 @@ Each product owns its own timeline, so products with different temporal resoluti
 
 ```
 generated-images/
-  {SSTA}/
-    YY-MM-DD/
+  {SST_ANOM_MOSAIC.id}/
+    YYYY-MM-DD/
       manifest.json
       data.json
       {lod}_{cx}_{cy}.png
-  {OCEAN_CURRENT}/
-    YY-MM-DD/
+  {OCEAN_CURRENT.id}/
+    YYYY-MM-DD/
       manifest.json
       data.json       — speed/direction per grid cell
       {lod}_{cx}_{cy}.png
-  {SEA_LEVEL_ANOMALY}/
-    YY-MM-DD/
+  {SEA_LEVEL_ANOMALY.id}/
+    YYYY-MM-DD/
       manifest.json
       data.json       — gsla value per grid cell
       {lod}_{cx}_{cy}.png
+  {MARINE_HEATWAVE_DHD_MOSAIC.id}/
+    YYYY-MM-DD/
+      manifest.json
+      data.json       — degree heating days per grid cell
+      {lod}_{cx}_{cy}.png
+  {MARINE_HEATWAVE_SSTA_MOSAIC.id}/
+    YYYY-MM-DD/
+      manifest.json
+      data.json       — ssta value per grid cell
+      {lod}_{cx}_{cy}.png
 ```
 
-Where `{SSTA}`, `{OCEAN_CURRENT}`, and `{SEA_LEVEL_ANOMALY}` are the constants defined in each chunking module.
+Product IDs are defined as frozen dataclass constants in `constants.py`.

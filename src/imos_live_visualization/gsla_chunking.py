@@ -1,17 +1,17 @@
 # python:3.11  source visualization-venv/bin/activate
 """
-Wind field Atlas chunk generator for GSLA ocean current data.
+GSLA Atlas chunk generator for IMOS ocean current and sea level anomaly data.
 
 Produces per-LOD PNG chunks and data JSON files consumed by the WebGL Atlas renderer.
 
 Output layout:
-  {base_dir}/{OCEAN_CURRENT}/manifest.json
-  {base_dir}/{OCEAN_CURRENT}/{lod}_{cx}_{cy}.png
-  {base_dir}/{OCEAN_CURRENT}/data.json
+  {base_dir}/{OCEAN_CURRENT.id}/{YYYY-MM-DD}/manifest.json
+  {base_dir}/{OCEAN_CURRENT.id}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
+  {base_dir}/{OCEAN_CURRENT.id}/{YYYY-MM-DD}/data.json
 
-  {base_dir}/{SEA_LEVEL_ANOMALY}/manifest.json
-  {base_dir}/{SEA_LEVEL_ANOMALY}/{lod}_{cx}_{cy}.png
-  {base_dir}/{SEA_LEVEL_ANOMALY}/data.json
+  {base_dir}/{SEA_LEVEL_ANOMALY.id}/{YYYY-MM-DD}/manifest.json
+  {base_dir}/{SEA_LEVEL_ANOMALY.id}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
+  {base_dir}/{SEA_LEVEL_ANOMALY.id}/{YYYY-MM-DD}/data.json
 
 PNG channel encoding — ocean_current chunks:
   R = U current component (8-bit, normalised across full region)
@@ -24,8 +24,8 @@ PNG channel encoding — sea_level_anomaly chunks:
   A     = ocean mask (255 = valid ocean, 0 = land / no-data, premultiplied)
 
 data.json encoding:
-  ocean_current  — [[speed, direction], ...]  (speed m/s, direction degrees 0–360)
-  sea_level_anomaly — [[gsla], ...]           (metres)
+  ocean_current     — [[speed, direction], ...]  (speed m/s, direction degrees 0–360)
+  sea_level_anomaly — [[gsla], ...]              (metres, north→south row order)
 
 Chunk coordinate system:
   cx = 0 is the westernmost column  (lon ~ 89.9°E)
@@ -48,7 +48,7 @@ from PIL import Image
 from .constants import Product, OCEAN_CURRENT, SEA_LEVEL_ANOMALY
 
 
-# ── Data loading (mirrors gsla.py) ───────────────────────────────────────────
+# ── Data loading ─────────────────────────────────────────────────────────────
 
 def get_dataset(date: datetime.datetime) -> xr.Dataset:
     s3 = s3fs.S3FileSystem(anon=True)

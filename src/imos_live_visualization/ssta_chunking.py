@@ -5,9 +5,9 @@ SSTA Atlas chunk generator for IMOS sea-surface temperature anomaly data.
 Produces per-LOD PNG chunks and a data JSON file consumed by the WebGL Atlas renderer.
 
 Output layout:
-  {base_dir}/{SSTA}/manifest.json
-  {base_dir}/{SSTA}/{lod}_{cx}_{cy}.png
-  {base_dir}/{SSTA}/data.json
+  {base_dir}/{SST_ANOM_MOSAIC.id}/{YYYY-MM-DD}/manifest.json
+  {base_dir}/{SST_ANOM_MOSAIC.id}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
+  {base_dir}/{SST_ANOM_MOSAIC.id}/{YYYY-MM-DD}/data.json
 
 PNG channel encoding:
   R = bits 23-16 of 24-bit normalised value
@@ -16,7 +16,7 @@ PNG channel encoding:
   A = ocean mask (255 = valid ocean, 0 = land / no-data); RGB zeroed where A=0
 
 data.json encoding:
-  ssta — [[sst_anom], ...]  (°C anomaly values)
+  sst_anom_mosaic — [[value], ...]  (°C anomaly, north→south row order)
 
 Chunk coordinate system:
   cx = 0 is the westernmost column
@@ -234,7 +234,7 @@ def _to_manifest(product: Product, ds: xr.Dataset, base_dir: Path, date_str: str
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 
-def create_ssta_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
+def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     """Generate all LOD chunk PNGs and manifest for a single date."""
     logger.info("Loading SSTA dataset for %s ...", date.strftime("%Y-%m-%d"))
     ds = get_dataset(date)
@@ -257,7 +257,7 @@ if __name__ == "__main__":
         format="%(asctime)s %(levelname)-8s %(name)s - %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
-    create_ssta_chunks_for_date(
+    create_chunks_for_date(
         date=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3),
         base_dir=Path("./generated-images"),
     )

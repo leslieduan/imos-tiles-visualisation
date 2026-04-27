@@ -5,13 +5,13 @@ Marine Heatwave Atlas chunk generator for IMOS AusTemp data.
 Produces per-LOD PNG chunks and data JSON files consumed by the WebGL Atlas renderer.
 
 Output layout:
-  {base_dir}/{MARINE_HEATWAVE_DHD_MOSAIC.id}/manifest.json
-  {base_dir}/{MARINE_HEATWAVE_DHD_MOSAIC.id}/{lod}_{cx}_{cy}.png
-  {base_dir}/{MARINE_HEATWAVE_DHD_MOSAIC.id}/data.json
+  {base_dir}/{MARINE_HEATWAVE_DHD_MOSAIC.id}/{YYYY-MM-DD}/manifest.json
+  {base_dir}/{MARINE_HEATWAVE_DHD_MOSAIC.id}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
+  {base_dir}/{MARINE_HEATWAVE_DHD_MOSAIC.id}/{YYYY-MM-DD}/data.json
 
-  {base_dir}/{MARINE_HEATWAVE_SSTA_MOSAIC.id}/manifest.json
-  {base_dir}/{MARINE_HEATWAVE_SSTA_MOSAIC.id}/{lod}_{cx}_{cy}.png
-  {base_dir}/{MARINE_HEATWAVE_SSTA_MOSAIC.id}/data.json
+  {base_dir}/{MARINE_HEATWAVE_SSTA_MOSAIC.id}/{YYYY-MM-DD}/manifest.json
+  {base_dir}/{MARINE_HEATWAVE_SSTA_MOSAIC.id}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
+  {base_dir}/{MARINE_HEATWAVE_SSTA_MOSAIC.id}/{YYYY-MM-DD}/data.json
 
 PNG channel encoding (both products):
   R = bits 23-16 of 24-bit normalised value
@@ -237,6 +237,6 @@ if __name__ == "__main__":
         datefmt="%Y-%m-%d %H:%M:%S",
     )
     create_chunks_for_date(
-        date=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=10),
+        date=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3),
         base_dir=Path("./generated-images"),
     )

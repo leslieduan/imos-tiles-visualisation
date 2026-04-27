@@ -29,8 +29,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from .ssta_chunking import create_ssta_chunks_for_date, SSTA
-from .gsla_chunking import create_chunks_for_date, OCEAN_CURRENT, SEA_LEVEL_ANOMALY
+from .ssta_chunking import create_ssta_chunks_for_date
+from .gsla_chunking import create_chunks_for_date
+from .marine_heatwave_chunking import create_chunks_for_date as create_mhw_chunks_for_date
+from .constants import Product, SST_ANOM_MOSAIC, OCEAN_CURRENT, SEA_LEVEL_ANOMALY, MARINE_HEATWAVE_DHD_MOSAIC, MARINE_HEATWAVE_SSTA_MOSAIC
 
 
 BASE_DIR = Path(__file__).parent.parent.parent / "generated-images"
@@ -88,14 +90,14 @@ def upload_dir_to_s3(local_dir: Path, bucket: str, prefix: str, s3=None) -> int:
     return uploaded
 
 
-def _discover_dates_from_s3(s3, bucket: str, prefix: str, products: list[str]) -> dict[str, list[str]]:
+def _discover_dates_from_s3(s3, bucket: str, prefix: str, products: list[Product]) -> dict[str, list[str]]:
     """
     Scan S3 to find all existing date folders per product.
     Used to bootstrap the catalog when it doesn't exist yet.
     """
     discovered = {}
     for product in products:
-        product_prefix = f"{prefix}/{product}/" if prefix else f"{product}/"
+        product_prefix = f"{prefix}/{product.id}/" if prefix else f"{product.id}/"
         dates = []
         paginator = s3.get_paginator("list_objects_v2")
         for page in paginator.paginate(Bucket=bucket, Prefix=product_prefix, Delimiter="/"):
@@ -103,11 +105,11 @@ def _discover_dates_from_s3(s3, bucket: str, prefix: str, products: list[str]) -
                 # cp["Prefix"] looks like "imos-live-data/ocean_current_gsla_ucur_vcur/26-04-21/"
                 date_folder = cp["Prefix"].rstrip("/").split("/")[-1]
                 dates.append(date_folder)
-        discovered[product] = sorted(dates)
+        discovered[product.id] = sorted(dates)
     return discovered
 
 
-def update_s3_catalog(s3, bucket: str, prefix: str, products: list[str], date_str: str) -> None:
+def update_s3_catalog(s3, bucket: str, prefix: str, products: list[Product], date_str: str) -> None:
     """
     Read-modify-write the top-level manifest.json at {prefix}/manifest.json.
     Accumulates available dates per product across pipeline runs.
@@ -122,14 +124,14 @@ def update_s3_catalog(s3, bucket: str, prefix: str, products: list[str], date_st
         existing = _discover_dates_from_s3(s3, bucket, prefix, products)
         catalog = {
             "products": {
-                product: {"available_dates": dates, "latest_date": dates[-1]}
-                for product, dates in existing.items()
+                product_id: {"available_dates": dates, "latest_date": dates[-1]}
+                for product_id, dates in existing.items()
                 if dates
             }
         }
 
     for product in products:
-        entry = catalog["products"].setdefault(product, {"available_dates": []})
+        entry = catalog["products"].setdefault(product.id, {"available_dates": []})
         dates = set(entry["available_dates"])
         dates.add(date_str)
         entry["available_dates"] = sorted(dates)
@@ -184,6 +186,13 @@ def main() -> None:
         logger.error("GSLA chunking failed: %s", exc)
         sys.exit(1)
 
+    logger.info("--- Marine Heatwave chunking ---")
+    try:
+        create_mhw_chunks_for_date(date, BASE_DIR)
+    except Exception as exc:
+        logger.error("Marine Heatwave chunking failed: %s", exc)
+        sys.exit(1)
+
     # ── 2. Upload to S3 ───────────────────────────────────────────────────────
     s3_bucket = os.environ.get("S3_BUCKET")
     s3_prefix = os.environ.get("S3_PREFIX", "")
@@ -193,15 +202,15 @@ def main() -> None:
         return
 
     date_str = date.strftime("%Y-%m-%d")
-    products = [SSTA, OCEAN_CURRENT, SEA_LEVEL_ANOMALY]
+    products = [SST_ANOM_MOSAIC, OCEAN_CURRENT, SEA_LEVEL_ANOMALY, MARINE_HEATWAVE_DHD_MOSAIC, MARINE_HEATWAVE_SSTA_MOSAIC]
 
     logger.info("--- Uploading to s3://%s/ ---", s3_bucket)
     total = 0
     try:
         s3 = boto3.client("s3")
         for product in products:
-            local_dir = BASE_DIR / product / date_str
-            prefix = f"{s3_prefix}/{product}/{date_str}" if s3_prefix else f"{product}/{date_str}"
+            local_dir = BASE_DIR / product.id / date_str
+            prefix = f"{s3_prefix}/{product.id}/{date_str}" if s3_prefix else f"{product.id}/{date_str}"
             count = upload_dir_to_s3(local_dir, s3_bucket, prefix, s3)
             total += count
         logger.info("Uploaded %d files.", total)

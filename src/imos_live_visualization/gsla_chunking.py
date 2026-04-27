@@ -45,36 +45,19 @@ import s3fs
 import xarray as xr
 from PIL import Image
 
-# ── LOD grid definitions ─────────────────────────────────────────────────────
-# Each LOD is described as (grid_cols, grid_rows).
-# CHUNK_PX is the data-pixel count per chunk before padding.
-# PADDING adds 1 real-data pixel on each edge for seamless bilinear filtering.
-OCEAN_CURRENT = "ocean_current_gsla_ucur_vcur"
-SEA_LEVEL_ANOMALY = "ocean_current_gsla_gsla"
-
-LOD_GRIDS: dict[int, tuple[int, int]] = {
-    1: (2, 2),   # 4 chunks  — 480×384  ≈ original resolution (slight upsample)
-}
-# Minimum map zoom level at which each LOD should be loaded.
-# LOD1 is the default (no threshold).
-LOD_ZOOM_THRESHOLDS: dict[int, int] = {}
-CHUNK_PX = (240, 192)   # (width, height) in data pixels, divisible into every LOD
-PADDING  = 1            # pixels of overlap on each side → stored chunk is 242 × 194
+from .constants import Product, OCEAN_CURRENT, SEA_LEVEL_ANOMALY
 
 
 # ── Data loading (mirrors gsla.py) ───────────────────────────────────────────
 
 def get_dataset(date: datetime.datetime) -> xr.Dataset:
     s3 = s3fs.S3FileSystem(anon=True)
-    file_list = s3.ls(f"imos-data/IMOS/OceanCurrent/GSLA/NRT/{date.year}/")
-    ds = xr.open_dataset(
-        s3.open(next((f for f in file_list if date.strftime("%Y%m%d") in f), None))
-    )
-    return ds.sel(
-        TIME=date.strftime("%Y-%m-%d"),
-        LATITUDE=slice(-60, 10),
-        LONGITUDE=slice(90, 180),
-    )
+    file_list = s3.ls(f"{OCEAN_CURRENT.source_path}/{date.year}/")
+    path = next((f for f in file_list if date.strftime("%Y%m%d") in f), None)
+    if path is None:
+        raise FileNotFoundError(f"No GSLA file found for {date.strftime('%Y-%m-%d')}")
+    ds = xr.open_dataset(s3.open(path))
+    return ds.sel(TIME=date.strftime("%Y-%m-%d"))
 
 
 # ── Core helpers ─────────────────────────────────────────────────────────────
@@ -106,107 +89,94 @@ def _extract_chunk(
     cy: int,
     total_w: int,
     total_h: int,
+    chunk_px: tuple[int, int],
+    padding: int,
 ) -> np.ndarray:
     """
-    Slice a (total_h, total_w) array into a chunk with PADDING-pixel overlap.
+    Slice a (total_h, total_w) array into a chunk with padding-pixel overlap.
 
     Interior chunks borrow 1 real pixel from each neighbouring chunk.
     Edge chunks replicate the boundary pixel (np.pad 'edge' mode).
-    Always returns an array of shape (CHUNK_PX[1] + 2*PADDING, CHUNK_PX[0] + 2*PADDING).
+    Always returns an array of shape (chunk_px[1] + 2*padding, chunk_px[0] + 2*padding).
     """
-    cw, ch = CHUNK_PX
+    cw, ch = chunk_px
 
     # Core pixel range for this chunk (no padding)
     row_s = cy * ch
     col_s = cx * cw
 
     # Padded range clamped to array bounds
-    p_row_s = max(row_s - PADDING, 0)
-    p_row_e = min(row_s + ch + PADDING, total_h)
-    p_col_s = max(col_s - PADDING, 0)
-    p_col_e = min(col_s + cw + PADDING, total_w)
+    p_row_s = max(row_s - padding, 0)
+    p_row_e = min(row_s + ch + padding, total_h)
+    p_col_s = max(col_s - padding, 0)
+    p_col_e = min(col_s + cw + padding, total_w)
 
     chunk = arr[p_row_s:p_row_e, p_col_s:p_col_e]
 
     # Pad with edge replication where we hit the region boundary
-    pad_top    = PADDING if row_s == 0            else 0
-    pad_bottom = PADDING if row_s + ch == total_h else 0
-    pad_left   = PADDING if col_s == 0            else 0
-    pad_right  = PADDING if col_s + cw == total_w else 0
+    pad_top    = padding if row_s == 0            else 0
+    pad_bottom = padding if row_s + ch == total_h else 0
+    pad_left   = padding if col_s == 0            else 0
+    pad_right  = padding if col_s + cw == total_w else 0
 
     if pad_top or pad_bottom or pad_left or pad_right:
         chunk = np.pad(chunk, ((pad_top, pad_bottom), (pad_left, pad_right)), mode='edge')
 
-    return chunk  # shape: (ch + 2*PADDING, cw + 2*PADDING)
+    return chunk  # shape: (ch + 2*padding, cw + 2*padding)
 
 
 # ── JSON value export ─────────────────────────────────────────────────────────
 
-def to_gsla_data(dataset_in: xr.Dataset, base_dir: Path, date_str: str) -> None:
-    """
-    Write per-layer data JSON files consumed by the frontend.
-
-    ocean_current/gsla_data.json      — speed/direction per grid cell.
-    sea_level_anomaly/gsla_data.json  — gsla value per grid cell.
-    """
+def _to_data(product: Product, dataset_in: xr.Dataset, base_dir: Path, date_str: str) -> None:
+    out_path = base_dir / product.id / date_str / "data.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         lat_min, lat_max = dataset_in.LATITUDE.min().values.item(), dataset_in.LATITUDE.max().values.item()
         lat_offset = 0.5 * (lat_max - lat_min) / len(dataset_in.LATITUDE)
         lon_min, lon_max = dataset_in.LONGITUDE.min().values.item(), dataset_in.LONGITUDE.max().values.item()
         lon_offset = 0.5 * (lon_max - lon_min) / len(dataset_in.LONGITUDE)
 
-        dataset_in["UCUR_NEW"] = dataset_in.UCUR.fillna(0.)
-        dataset_in["VCUR_NEW"] = dataset_in.VCUR.fillna(0.)
-        dataset_in["GSLA_NEW"] = dataset_in.GSLA.fillna(0.)
-        dataset_in = dataset_in.squeeze()
-
         # Sort north→south so data[0] = northernmost row, matching PNG chunk orientation.
         # sortby is used instead of reversed() because it produces a guaranteed order
         # regardless of whether the source file's LATITUDE is ascending or descending.
-        dataset_in = dataset_in.sortby("LATITUDE", ascending=False)
-
-        u = dataset_in["UCUR_NEW"].values
-        v = dataset_in["VCUR_NEW"].values
-        gsla = dataset_in["GSLA_NEW"].values
-
-        speed = np.sqrt(u * u + v * v)
-        direction = np.arctan2(v, u) * 180 / np.pi
-        direction = np.where(direction < 0, direction + 360, direction)
+        ds = dataset_in.squeeze().sortby("LATITUDE", ascending=False)
 
         meta = {
-            "width": dataset_in.sizes["LONGITUDE"],
-            "height": dataset_in.sizes["LATITUDE"],
+            "width": ds.sizes["LONGITUDE"],
+            "height": ds.sizes["LATITUDE"],
             "latRange": [lat_min - lat_offset, lat_max + lat_offset],
             "lonRange": [lon_min - lon_offset, lon_max + lon_offset],
         }
 
-        ocean_current_data = [
-            [[round(s, 2), round(d, 2)] for s, d in row]
-            for row in np.stack((speed, direction), axis=-1).tolist()
-        ]
-        sea_level_anomaly_data = [
-            [round(g, 2) for g in row]
-            for row in gsla.tolist()
-        ]
+        if isinstance(product.variable, list):
+            u_var, v_var = product.variable
+            u = ds[u_var].fillna(0.).values
+            v = ds[v_var].fillna(0.).values
+            speed = np.sqrt(u * u + v * v)
+            direction = np.arctan2(v, u) * 180 / np.pi
+            direction = np.where(direction < 0, direction + 360, direction)
+            data = [
+                [[round(s, 2), round(d, 2)] for s, d in row]
+                for row in np.stack((speed, direction), axis=-1).tolist()
+            ]
+        else:
+            data = [
+                [round(g, 2) for g in row]
+                for row in ds[product.variable].fillna(0.).values.tolist()
+            ]
 
-        for folder, data in [
-            (OCEAN_CURRENT, ocean_current_data),
-            (SEA_LEVEL_ANOMALY, sea_level_anomaly_data),
-        ]:
-            out_path = base_dir / folder / date_str / "data.json"
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(out_path, "w") as f:
-                json.dump({**meta, "data": data}, f, separators=(',', ':'))
-            logger.info("  json value: %s", out_path)
+        with open(out_path, "w") as f:
+            json.dump({**meta, "data": data}, f, separators=(',', ':'))
+        logger.info("  json value: %s", out_path)
 
     except Exception as e:
-        logger.error("Error creating data JSON in %s: %s", base_dir, e)
+        logger.error("Error creating data JSON in %s: %s", out_path, e)
         raise
 
 
 # ── Main generators ───────────────────────────────────────────────────────────
 
-def to_ocean_current_chunk_png(ds: xr.Dataset, base_dir: Path, date_str: str, lod: int) -> None:
+def _to_ocean_current_chunk_png(product: Product, ds: xr.Dataset, base_dir: Path, date_str: str, lod: int) -> None:
     """
     Slice the full-region UCUR/VCUR grid into per-chunk PNGs for the given LOD.
 
@@ -214,15 +184,16 @@ def to_ocean_current_chunk_png(ds: xr.Dataset, base_dir: Path, date_str: str, lo
     every chunk shares the same scale — the frontend uses a single manifest uRange/vRange
     to decode all chunks consistently.
     """
-    grid_cols, grid_rows = LOD_GRIDS[lod]
-    total_w = grid_cols * CHUNK_PX[0]
-    total_h = grid_rows * CHUNK_PX[1]
+    u_var, v_var = product.variable
+    grid_cols, grid_rows = product.lod_grids[lod]
+    total_w = grid_cols * product.chunk_px[0]
+    total_h = grid_rows * product.chunk_px[1]
 
     # Compute normalisation ranges from raw (pre-resample) data, ignoring NaNs
-    u_min = float(ds.UCUR.min(skipna=True).values)
-    u_max = float(ds.UCUR.max(skipna=True).values)
-    v_min = float(ds.VCUR.min(skipna=True).values)
-    v_max = float(ds.VCUR.max(skipna=True).values)
+    u_min = float(ds[u_var].min(skipna=True).values)
+    u_max = float(ds[u_var].max(skipna=True).values)
+    v_min = float(ds[v_var].min(skipna=True).values)
+    v_max = float(ds[v_var].max(skipna=True).values)
 
     # Guard against degenerate ranges (all-NaN or flat field)
     if u_max == u_min:
@@ -233,8 +204,8 @@ def to_ocean_current_chunk_png(ds: xr.Dataset, base_dir: Path, date_str: str, lo
     # Resample to LOD resolution; latitude runs north→south
     ds_r = _resample_to_grid(ds, total_w, total_h)
 
-    u_raw = ds_r.UCUR.values.squeeze()  # shape: (total_h, total_w)
-    v_raw = ds_r.VCUR.values.squeeze()
+    u_raw = ds_r[u_var].values.squeeze()  # shape: (total_h, total_w)
+    v_raw = ds_r[v_var].values.squeeze()
 
     # Ocean mask: True where original (pre-resample) data exists.
     # Use the resampled mask — NaN after interpolation means no coverage.
@@ -250,28 +221,28 @@ def to_ocean_current_chunk_png(ds: xr.Dataset, base_dir: Path, date_str: str, lo
     saved = 0
     for cy in range(grid_rows):
         for cx in range(grid_cols):
-            chunk_u = _extract_chunk(u_norm,  cx, cy, total_w, total_h)
-            chunk_v = _extract_chunk(v_norm,  cx, cy, total_w, total_h)
-            chunk_m = _extract_chunk(ocean,   cx, cy, total_w, total_h)
+            chunk_u = _extract_chunk(u_norm, cx, cy, total_w, total_h, product.chunk_px, product.padding)
+            chunk_v = _extract_chunk(v_norm, cx, cy, total_w, total_h, product.chunk_px, product.padding)
+            chunk_m = _extract_chunk(ocean,  cx, cy, total_w, total_h, product.chunk_px, product.padding)
 
-            h, w = chunk_u.shape  # (CHUNK_PX[1]+2, CHUNK_PX[0]+2) = (194, 242)
+            h, w = chunk_u.shape
             img_array = np.zeros((h, w, 4), dtype=np.uint8)
             img_array[:, :, 0] = chunk_u        # R = U
             img_array[:, :, 1] = chunk_v        # G = V
             img_array[:, :, 2] = chunk_m * 255  # B = ocean mask
             img_array[:, :, 3] = 255            # A = always opaque
 
-            out_path = base_dir / OCEAN_CURRENT / date_str / f"{lod}_{cx}_{cy}.png"
+            out_path = base_dir / product.id / date_str / f"{lod}_{cx}_{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             # optimize=False: do not reorder channels or apply colour-space transforms;
             # the RGBA bytes must be written exactly as-is so the shader can decode them.
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
 
-    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / OCEAN_CURRENT / date_str)
+    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / product.id / date_str)
 
 
-def to_sea_level_anomaly_chunk_png(ds: xr.Dataset, base_dir: Path, date_str: str, lod: int) -> None:
+def _to_sea_level_anomaly_chunk_png(product: Product, ds: xr.Dataset, base_dir: Path, date_str: str, lod: int) -> None:
     """
     Slice the full-region GSLA (sea-level anomaly) grid into per-chunk PNGs for the given LOD.
 
@@ -279,18 +250,18 @@ def to_sea_level_anomaly_chunk_png(ds: xr.Dataset, base_dir: Path, date_str: str
       R/G/B = 24-bit normalised GSLA value
       A     = 255 for valid ocean, 0 for land/no-data (premultiplied)
     """
-    grid_cols, grid_rows = LOD_GRIDS[lod]
-    total_w = grid_cols * CHUNK_PX[0]
-    total_h = grid_rows * CHUNK_PX[1]
+    grid_cols, grid_rows = product.lod_grids[lod]
+    total_w = grid_cols * product.chunk_px[0]
+    total_h = grid_rows * product.chunk_px[1]
 
-    val_min = float(ds.GSLA.min(skipna=True).values)
-    val_max = float(ds.GSLA.max(skipna=True).values)
+    val_min = float(ds[product.variable].min(skipna=True).values)
+    val_max = float(ds[product.variable].max(skipna=True).values)
     if val_max == val_min:
         val_max = val_min + 1.0
     val_range = val_max - val_min
 
     ds_r = _resample_to_grid(ds, total_w, total_h)
-    raw = ds_r.GSLA.values.squeeze()  # shape: (total_h, total_w)
+    raw = ds_r[product.variable].values.squeeze()  # shape: (total_h, total_w)
 
     ocean = (~np.isnan(raw)).astype(np.uint8)
 
@@ -300,8 +271,8 @@ def to_sea_level_anomaly_chunk_png(ds: xr.Dataset, base_dir: Path, date_str: str
     saved = 0
     for cy in range(grid_rows):
         for cx in range(grid_cols):
-            chunk_24 = _extract_chunk(val_24, cx, cy, total_w, total_h)
-            chunk_m  = _extract_chunk(ocean,  cx, cy, total_w, total_h)
+            chunk_24 = _extract_chunk(val_24, cx, cy, total_w, total_h, product.chunk_px, product.padding)
+            chunk_m  = _extract_chunk(ocean,  cx, cy, total_w, total_h, product.chunk_px, product.padding)
 
             h, w = chunk_24.shape
             img_array = np.zeros((h, w, 4), dtype=np.uint8)
@@ -313,21 +284,15 @@ def to_sea_level_anomaly_chunk_png(ds: xr.Dataset, base_dir: Path, date_str: str
             # Premultiplied alpha: zero RGB where land/no-data
             img_array[chunk_m == 0, :3] = 0
 
-            out_path = base_dir / SEA_LEVEL_ANOMALY / date_str / f"{lod}_{cx}_{cy}.png"
+            out_path = base_dir / product.id / date_str / f"{lod}_{cx}_{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
 
-    logger.info("  LOD%d: saved %d overlay chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / SEA_LEVEL_ANOMALY / date_str)
+    logger.info("  LOD%d: saved %d overlay chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / product.id / date_str)
 
 
-def to_manifest(ds: xr.Dataset, base_dir: Path, date_str: str) -> None:
-    """
-    Write one manifest.json per layer, consumed by the frontend at startup.
-
-    ocean_current/manifest.json      — uRange/vRange for UCUR/VCUR chunk decoding.
-    sea_level_anomaly/manifest.json  — valueRange for GSLA chunk decoding.
-    """
+def _to_manifest(product: Product, ds: xr.Dataset, base_dir: Path, date_str: str) -> None:
     lon_min, lon_max, lat_min, lat_max = _get_bounds(ds)
     bounds = {
         "lonMin": lon_min,
@@ -337,37 +302,35 @@ def to_manifest(ds: xr.Dataset, base_dir: Path, date_str: str) -> None:
     }
     lod_meta = {
         str(lod): {
-            "grid": list(LOD_GRIDS[lod]),
-            "chunkPx": list(CHUNK_PX),
-            "storedPx": [CHUNK_PX[0] + 2 * PADDING, CHUNK_PX[1] + 2 * PADDING],
-            "padding": PADDING,
-            **( {"zoomThreshold": LOD_ZOOM_THRESHOLDS[lod]} if lod in LOD_ZOOM_THRESHOLDS else {} ),
+            "grid": list(product.lod_grids[lod]),
+            "chunkPx": list(product.chunk_px),
+            "storedPx": [product.chunk_px[0] + 2 * product.padding, product.chunk_px[1] + 2 * product.padding],
+            "padding": product.padding,
+            **( {"zoomThreshold": product.lod_zoom_thresholds[lod]} if lod in product.lod_zoom_thresholds else {} ),
         }
-        for lod in LOD_GRIDS
+        for lod in product.lod_grids
     }
 
-    ocean_current_manifest = {
-        "bounds": bounds,
-        "uRange": [float(ds.UCUR.min(skipna=True).values), float(ds.UCUR.max(skipna=True).values)],
-        "vRange": [float(ds.VCUR.min(skipna=True).values), float(ds.VCUR.max(skipna=True).values)],
-        "lods": lod_meta,
-    }
+    if isinstance(product.variable, list):
+        u_var, v_var = product.variable
+        manifest = {
+            "bounds": bounds,
+            "uRange": [float(ds[u_var].min(skipna=True).values), float(ds[u_var].max(skipna=True).values)],
+            "vRange": [float(ds[v_var].min(skipna=True).values), float(ds[v_var].max(skipna=True).values)],
+            "lods": lod_meta,
+        }
+    else:
+        manifest = {
+            "bounds": bounds,
+            "valueRange": [float(ds[product.variable].min(skipna=True).values), float(ds[product.variable].max(skipna=True).values)],
+            "lods": lod_meta,
+        }
 
-    sea_level_anomaly_manifest = {
-        "bounds": bounds,
-        "valueRange": [float(ds.GSLA.min(skipna=True).values), float(ds.GSLA.max(skipna=True).values)],
-        "lods": lod_meta,
-    }
-
-    for folder, manifest in [
-        (OCEAN_CURRENT, ocean_current_manifest),
-        (SEA_LEVEL_ANOMALY, sea_level_anomaly_manifest),
-    ]:
-        out_path = base_dir / folder / date_str / "manifest.json"
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(out_path, "w") as f:
-            json.dump(manifest, f, indent=2)
-        logger.info("  manifest: %s", out_path)
+    out_path = base_dir / product.id / date_str / "manifest.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "w") as f:
+        json.dump(manifest, f, indent=2)
+    logger.info("  manifest: %s", out_path)
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
@@ -378,20 +341,23 @@ def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     """
     logger.info("Loading GSLA dataset for %s ...", date.strftime("%Y-%m-%d"))
     ds = get_dataset(date)
-
     date_str = date.strftime("%Y-%m-%d")
 
     logger.info("Generating chunks ...")
-    to_ocean_current_chunk_png(ds, base_dir, date_str, lod=1)
-    to_sea_level_anomaly_chunk_png(ds, base_dir, date_str, lod=1)
-    to_manifest(ds, base_dir, date_str)
-    to_gsla_data(ds, base_dir, date_str)
+    for product in [OCEAN_CURRENT, SEA_LEVEL_ANOMALY]:
+        for lod in product.lod_grids:
+            if isinstance(product.variable, list):
+                _to_ocean_current_chunk_png(product, ds, base_dir, date_str, lod)
+            else:
+                _to_sea_level_anomaly_chunk_png(product, ds, base_dir, date_str, lod)
+        _to_manifest(product, ds, base_dir, date_str)
+        _to_data(product, ds, base_dir, date_str)
 
     logger.info("Done.")
 
 
 if __name__ == "__main__":
-    # this basicConfig is to enable logging when directly running this script; 
+    # this basicConfig is to enable logging when directly running this script;
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)-8s %(name)s - %(message)s",

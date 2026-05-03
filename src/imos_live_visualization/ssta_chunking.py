@@ -6,7 +6,7 @@ Produces per-LOD PNG chunks and a data JSON file consumed by the WebGL Atlas ren
 
 Output layout:
   {base_dir}/{SST_ANOM_MOSAIC.id}/{YYYY-MM-DD}/manifest.json
-  {base_dir}/{SST_ANOM_MOSAIC.id}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
+  {base_dir}/{SST_ANOM_MOSAIC.id}/{YYYY-MM-DD}/{lod}/{cx}/{cy}.png
   {base_dir}/{SST_ANOM_MOSAIC.id}/{YYYY-MM-DD}/data.json
 
 PNG channel encoding:
@@ -190,7 +190,7 @@ def _to_chunk_png(product: Product, ds: xr.Dataset, base_dir: Path, date_str: st
             # Premultiplied alpha: zero RGB where land/no-data
             img_array[chunk_m == 0, :3] = 0
 
-            out_path = base_dir / product.id / date_str / f"{lod}_{cx}_{cy}.png"
+            out_path = base_dir / product.id / date_str / str(lod) / str(cx) / f"{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             # optimize=False: RGBA bytes must be written exactly as-is for shader decoding
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
@@ -239,6 +239,8 @@ def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     logger.info("Loading SSTA dataset for %s ...", date.strftime("%Y-%m-%d"))
     ds = get_dataset(date)
     date_str = date.strftime("%Y-%m-%d")
+
+    SST_ANOM_MOSAIC.update_lod_grids(ds.sizes["lon"], ds.sizes["lat"])
 
     logger.info("Generating chunks ...")
     for product in [SST_ANOM_MOSAIC]:

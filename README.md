@@ -59,7 +59,7 @@ All files generated for that date are uploaded, mirroring the local structure:
 ```
 s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YYYY-MM-DD}/manifest.json
 s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YYYY-MM-DD}/data.json
-s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
+s3://{S3_BUCKET}/{S3_PREFIX}/{product}/{YYYY-MM-DD}/{lod}/{cx}/{cy}.png
 ```
 
 If `S3_BUCKET` is not set, the upload step is skipped.
@@ -115,27 +115,27 @@ generated-images/
     YYYY-MM-DD/
       manifest.json
       data.json
-      {lod}_{cx}_{cy}.png
+      {lod}/{cx}/{cy}.png
   {OCEAN_CURRENT.id}/
     YYYY-MM-DD/
       manifest.json
       data.json       — speed/direction per grid cell
-      {lod}_{cx}_{cy}.png
+      {lod}/{cx}/{cy}.png
   {SEA_LEVEL_ANOMALY.id}/
     YYYY-MM-DD/
       manifest.json
       data.json       — gsla value per grid cell
-      {lod}_{cx}_{cy}.png
+      {lod}/{cx}/{cy}.png
   {MARINE_HEATWAVE_DHD_MOSAIC.id}/
     YYYY-MM-DD/
       manifest.json
       data.json       — degree heating days per grid cell
-      {lod}_{cx}_{cy}.png
+      {lod}/{cx}/{cy}.png
   {MARINE_HEATWAVE_SSTA_MOSAIC.id}/
     YYYY-MM-DD/
       manifest.json
       data.json       — ssta value per grid cell
-      {lod}_{cx}_{cy}.png
+      {lod}/{cx}/{cy}.png
 ```
 
 Product IDs are defined as frozen dataclass constants in `constants.py`.

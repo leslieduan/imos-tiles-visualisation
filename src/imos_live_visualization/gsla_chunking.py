@@ -6,11 +6,11 @@ Produces per-LOD PNG chunks and data JSON files consumed by the WebGL Atlas rend
 
 Output layout:
   {base_dir}/{OCEAN_CURRENT.id}/{YYYY-MM-DD}/manifest.json
-  {base_dir}/{OCEAN_CURRENT.id}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
+  {base_dir}/{OCEAN_CURRENT.id}/{YYYY-MM-DD}/{lod}/{cx}/{cy}.png
   {base_dir}/{OCEAN_CURRENT.id}/{YYYY-MM-DD}/data.json
 
   {base_dir}/{SEA_LEVEL_ANOMALY.id}/{YYYY-MM-DD}/manifest.json
-  {base_dir}/{SEA_LEVEL_ANOMALY.id}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
+  {base_dir}/{SEA_LEVEL_ANOMALY.id}/{YYYY-MM-DD}/{lod}/{cx}/{cy}.png
   {base_dir}/{SEA_LEVEL_ANOMALY.id}/{YYYY-MM-DD}/data.json
 
 PNG channel encoding — ocean_current chunks:
@@ -232,7 +232,7 @@ def _to_ocean_current_chunk_png(product: Product, ds: xr.Dataset, base_dir: Path
             img_array[:, :, 2] = chunk_m * 255  # B = ocean mask
             img_array[:, :, 3] = 255            # A = always opaque
 
-            out_path = base_dir / product.id / date_str / f"{lod}_{cx}_{cy}.png"
+            out_path = base_dir / product.id / date_str / str(lod) / str(cx) / f"{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             # optimize=False: do not reorder channels or apply colour-space transforms;
             # the RGBA bytes must be written exactly as-is so the shader can decode them.
@@ -284,7 +284,7 @@ def _to_sea_level_anomaly_chunk_png(product: Product, ds: xr.Dataset, base_dir: 
             # Premultiplied alpha: zero RGB where land/no-data
             img_array[chunk_m == 0, :3] = 0
 
-            out_path = base_dir / product.id / date_str / f"{lod}_{cx}_{cy}.png"
+            out_path = base_dir / product.id / date_str / str(lod) / str(cx) / f"{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
             saved += 1
@@ -342,6 +342,9 @@ def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     logger.info("Loading GSLA dataset for %s ...", date.strftime("%Y-%m-%d"))
     ds = get_dataset(date)
     date_str = date.strftime("%Y-%m-%d")
+
+    for product in [OCEAN_CURRENT, SEA_LEVEL_ANOMALY]:
+        product.update_lod_grids(ds.sizes["LONGITUDE"], ds.sizes["LATITUDE"])
 
     logger.info("Generating chunks ...")
     for product in [OCEAN_CURRENT, SEA_LEVEL_ANOMALY]:

@@ -6,11 +6,11 @@ Produces per-LOD PNG chunks and data JSON files consumed by the WebGL Atlas rend
 
 Output layout:
   {base_dir}/{MARINE_HEATWAVE_DHD_MOSAIC.id}/{YYYY-MM-DD}/manifest.json
-  {base_dir}/{MARINE_HEATWAVE_DHD_MOSAIC.id}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
+  {base_dir}/{MARINE_HEATWAVE_DHD_MOSAIC.id}/{YYYY-MM-DD}/{lod}/{cx}/{cy}.png
   {base_dir}/{MARINE_HEATWAVE_DHD_MOSAIC.id}/{YYYY-MM-DD}/data.json
 
   {base_dir}/{MARINE_HEATWAVE_SSTA_MOSAIC.id}/{YYYY-MM-DD}/manifest.json
-  {base_dir}/{MARINE_HEATWAVE_SSTA_MOSAIC.id}/{YYYY-MM-DD}/{lod}_{cx}_{cy}.png
+  {base_dir}/{MARINE_HEATWAVE_SSTA_MOSAIC.id}/{YYYY-MM-DD}/{lod}/{cx}/{cy}.png
   {base_dir}/{MARINE_HEATWAVE_SSTA_MOSAIC.id}/{YYYY-MM-DD}/data.json
 
 PNG channel encoding (both products):
@@ -139,7 +139,7 @@ def _to_chunk_png(product: Product, ds: xr.Dataset, base_dir: Path, date_str: st
 
             img_array[chunk_m == 0, :3] = 0
 
-            out_path = base_dir / product.id / date_str / f"{lod}_{cx}_{cy}.png"
+            out_path = base_dir / product.id / date_str / str(lod) / str(cx) / f"{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             # optimize=False: RGBA bytes must be written exactly as-is for shader decoding
             Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
@@ -219,6 +219,9 @@ def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     logger.info("Loading Marine Heatwave dataset for %s ...", date.strftime("%Y-%m-%d"))
     ds = get_dataset(date)
     date_str = date.strftime("%Y-%m-%d")
+
+    for product in [MARINE_HEATWAVE_DHD_MOSAIC, MARINE_HEATWAVE_SSTA_MOSAIC]:
+        product.update_lod_grids(ds.sizes["lon"], ds.sizes["lat"])
 
     logger.info("Generating chunks ...")
     for product in [MARINE_HEATWAVE_DHD_MOSAIC, MARINE_HEATWAVE_SSTA_MOSAIC]:

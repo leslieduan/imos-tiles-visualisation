@@ -20,6 +20,7 @@ dev = [
     "boto3-stubs[s3]",
     "types-Pillow",
     "pre-commit",
+    "pytest",
     "ruff",
 ]
 
@@ -80,3 +81,13 @@ module = [
     "xarray.*",
 ]
 ignore_missing_imports = true
+
+# relax strict checks in tests
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+
+# ── pytest ────────────────────────────────────────────────────────────────────
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

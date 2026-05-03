@@ -19,48 +19,6 @@ LOD_ZOOM_THRESHOLDS: dict[int, int] = {2: 4, 3: 5, 4: 6}
 COORD_NAMES = {"TIME": "time", "LATITUDE": "lat", "LONGITUDE": "lon"}
 
 
-def compute_lod_grids(
-    data_width: int,
-    data_height: int,
-    chunk_px: tuple[int, int],
-    max_lods: int = MAX_LODS,
-    min_coarsest: tuple[int, int] = MIN_COARSEST_GRID,
-) -> dict[int, tuple[int, int]]:
-    """
-    Derive LOD grids from data dimensions and chunk size.
-
-    LOD 1 is coarsest (fewest tiles); the highest LOD is finest (one chunk per
-    native data chunk). Each level doubles the grid via ceil(finest / 2^k), so
-    coverage is never under-counted at intermediate scales.
-
-    Constraints:
-    - levels whose (cols, rows) fall below min_coarsest are dropped
-    - at most max_lods levels are returned (the finest end is kept)
-
-    Example:
-        compute_lod_grids(3000, 1500, (256, 256))
-        # → {1: (3, 2), 2: (6, 3), 3: (12, 6)}
-    """
-    cw, ch = chunk_px
-
-    finest_cols = max(1, math.ceil(data_width / cw))
-    finest_rows = max(1, math.ceil(data_height / ch))
-
-    max_depth = math.floor(math.log2(max(finest_cols, finest_rows))) if max(finest_cols, finest_rows) > 1 else 0
-
-    levels = []
-    for k in range(max_depth + 1):
-        scale = 2 ** k
-        levels.append((max(1, math.ceil(finest_cols / scale)), max(1, math.ceil(finest_rows / scale))))
-
-    # Reverse: coarsest → finest; drop levels below min_coarsest; cap at max_lods
-    levels.reverse()
-    min_cols, min_rows = min_coarsest
-    levels = [lvl for lvl in levels if lvl[0] >= min_cols and lvl[1] >= min_rows]
-
-    return {i + 1: lvl for i, lvl in enumerate(levels[-max_lods:])}
-
-
 @dataclass(frozen=True)
 class Product:
     id: str
@@ -71,15 +29,53 @@ class Product:
     chunk_px: tuple[int, int] = (240, 192)
     padding: int = 1
 
+    @staticmethod
+    def _compute_lod_grids(
+        data_width: int,
+        data_height: int,
+        chunk_px: tuple[int, int],
+        max_lods: int = MAX_LODS,
+        min_coarsest: tuple[int, int] = MIN_COARSEST_GRID,
+    ) -> dict[int, tuple[int, int]]:
+        """
+        Derive LOD grids from data dimensions and chunk size.
+
+        LOD 1 is coarsest (fewest tiles); the highest LOD is finest (one chunk per
+        native data chunk). Each level doubles the grid via ceil(finest / 2^k), so
+        coverage is never under-counted at intermediate scales.
+
+        Constraints:
+        - levels whose (cols, rows) fall below min_coarsest are dropped
+        - at most max_lods levels are returned (the finest end is kept)
+
+        Example:
+            Product._compute_lod_grids(3000, 1500, (256, 256))
+            # → {1: (3, 2), 2: (6, 3), 3: (12, 6)}
+        """
+        cw, ch = chunk_px
+
+        finest_cols = max(1, math.ceil(data_width / cw))
+        finest_rows = max(1, math.ceil(data_height / ch))
+
+        max_depth = math.floor(math.log2(max(finest_cols, finest_rows))) if max(finest_cols, finest_rows) > 1 else 0
+
+        levels = []
+        for k in range(max_depth + 1):
+            scale = 2 ** k
+            levels.append((max(1, math.ceil(finest_cols / scale)), max(1, math.ceil(finest_rows / scale))))
+
+        # Reverse: coarsest → finest; drop levels below min_coarsest; cap at max_lods
+        levels.reverse()
+        min_cols, min_rows = min_coarsest
+        levels = [lvl for lvl in levels if lvl[0] >= min_cols and lvl[1] >= min_rows]
+
+        return {i + 1: lvl for i, lvl in enumerate(levels[-max_lods:])}
+
     def update_lod_grids(self, data_width: int, data_height: int) -> None:
         """Compute and cache lod_grids from native data dimensions. No-op if already set."""
         if self.lod_grids:
             return
-        object.__setattr__(
-            self,
-            "lod_grids",
-            compute_lod_grids(data_width, data_height, self.chunk_px),
-        )
+        object.__setattr__(self, "lod_grids", self._compute_lod_grids(data_width, data_height, self.chunk_px))
 
 
 OCEAN_CURRENT = Product(

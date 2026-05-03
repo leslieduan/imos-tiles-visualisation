@@ -14,8 +14,9 @@ For multi-date runs, chunking failures are logged and skipped; only successful d
 are uploaded. The process exits with code 1 if any date fails.
 
 Configuration (.env or environment variables):
-    S3_BUCKET   — target S3 bucket name
-    S3_PREFIX   — optional key prefix inside the bucket (default: "")
+    S3_BUCKET        — target S3 bucket name
+    S3_PREFIX        — optional key prefix inside the bucket (default: "")
+    NETCDF_TMP_DIR   — directory for temporary NetCDF downloads (default: ./tmp)
 
 AWS credentials must be configured (via ~/.aws/credentials, env vars, or IAM role).
 """

@@ -5,8 +5,16 @@ Each Product dataclass holds the S3 source path, variable name(s), LOD grid layo
 zoom thresholds, and chunk/padding dimensions used by the chunking modules.
 """
 
+import datetime
 import math
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
+
+import s3fs
+
+_PROJECT_ROOT = Path(__file__).parent.parent.parent
+NETCDF_TMP_DIR = Path(os.environ.get("NETCDF_TMP_DIR", str(_PROJECT_ROOT / "tmp")))
 
 
 MAX_LODS = 4
@@ -76,6 +84,22 @@ class Product:
         if self.lod_grids:
             return
         object.__setattr__(self, "lod_grids", self._compute_lod_grids(data_width, data_height, self.chunk_px))
+
+
+def download_s3_netcdf(source_path: str, date: datetime.datetime) -> tuple[Path, str]:
+    """Find and download a NetCDF file from S3 to NETCDF_TMP_DIR.
+
+    Returns (local_path, s3_path). The caller is responsible for deleting local_path.
+    """
+    s3 = s3fs.S3FileSystem(anon=True)
+    file_list = s3.ls(f"{source_path}/{date.year}/")
+    s3_path = next((f for f in file_list if date.strftime("%Y%m%d") in f), None)
+    if s3_path is None:
+        raise FileNotFoundError(f"No NetCDF file found for {date.strftime('%Y-%m-%d')} in {source_path}")
+    NETCDF_TMP_DIR.mkdir(parents=True, exist_ok=True)
+    local_path = NETCDF_TMP_DIR / Path(s3_path).name
+    s3.get(s3_path, str(local_path))
+    return local_path, s3_path
 
 
 OCEAN_CURRENT = Product(

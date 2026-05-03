@@ -41,23 +41,19 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 import numpy as np
-import s3fs
 import xarray as xr
 from PIL import Image
 
-from .constants import Product, OCEAN_CURRENT, SEA_LEVEL_ANOMALY
+from .constants import Product, OCEAN_CURRENT, SEA_LEVEL_ANOMALY, download_s3_netcdf
 
 
 # ── Data loading ─────────────────────────────────────────────────────────────
 
-def get_dataset(date: datetime.datetime) -> xr.Dataset:
-    s3 = s3fs.S3FileSystem(anon=True)
-    file_list = s3.ls(f"{OCEAN_CURRENT.source_path}/{date.year}/")
-    path = next((f for f in file_list if date.strftime("%Y%m%d") in f), None)
-    if path is None:
-        raise FileNotFoundError(f"No GSLA file found for {date.strftime('%Y-%m-%d')}")
-    ds = xr.open_dataset(s3.open(path))
-    return ds.sel(TIME=date.strftime("%Y-%m-%d"))
+def get_dataset(date: datetime.datetime) -> tuple[xr.Dataset, Path]:
+    local_path, s3_path = download_s3_netcdf(OCEAN_CURRENT.source_path, date)
+    logger.info("Downloaded %s", s3_path)
+    ds = xr.open_dataset(local_path)
+    return ds.sel(TIME=date.strftime("%Y-%m-%d")), local_path
 
 
 # ── Core helpers ─────────────────────────────────────────────────────────────
@@ -336,25 +332,26 @@ def _to_manifest(product: Product, ds: xr.Dataset, base_dir: Path, date_str: str
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
-    """
-    Generate all LOD chunk PNGs and manifest for a single date.
-    """
-    logger.info("Loading GSLA dataset for %s ...", date.strftime("%Y-%m-%d"))
-    ds = get_dataset(date)
+    """Generate all LOD chunk PNGs and manifest for a single date."""
+    logger.info("Downloading GSLA dataset for %s ...", date.strftime("%Y-%m-%d"))
+    ds, local_path = get_dataset(date)
     date_str = date.strftime("%Y-%m-%d")
+    try:
+        for product in [OCEAN_CURRENT, SEA_LEVEL_ANOMALY]:
+            product.update_lod_grids(ds.sizes["LONGITUDE"], ds.sizes["LATITUDE"])
 
-    for product in [OCEAN_CURRENT, SEA_LEVEL_ANOMALY]:
-        product.update_lod_grids(ds.sizes["LONGITUDE"], ds.sizes["LATITUDE"])
-
-    logger.info("Generating chunks ...")
-    for product in [OCEAN_CURRENT, SEA_LEVEL_ANOMALY]:
-        for lod in product.lod_grids:
-            if isinstance(product.variable, list):
-                _to_ocean_current_chunk_png(product, ds, base_dir, date_str, lod)
-            else:
-                _to_sea_level_anomaly_chunk_png(product, ds, base_dir, date_str, lod)
-        _to_manifest(product, ds, base_dir, date_str)
-        _to_data(product, ds, base_dir, date_str)
+        logger.info("Generating chunks ...")
+        for product in [OCEAN_CURRENT, SEA_LEVEL_ANOMALY]:
+            for lod in product.lod_grids:
+                if isinstance(product.variable, list):
+                    _to_ocean_current_chunk_png(product, ds, base_dir, date_str, lod)
+                else:
+                    _to_sea_level_anomaly_chunk_png(product, ds, base_dir, date_str, lod)
+            _to_manifest(product, ds, base_dir, date_str)
+            _to_data(product, ds, base_dir, date_str)
+    finally:
+        local_path.unlink(missing_ok=True)
+        logger.info("Deleted temp file %s", local_path)
 
     logger.info("Done.")
 

@@ -4,6 +4,7 @@ visualization-venv/
 .env
 logs/
 generated-images/
+tmp/
 __pycache__/
 *.pyc
 .DS_Store

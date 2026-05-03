@@ -12,6 +12,8 @@ Each run processes one date and produces:
 
 Output is written to `generated-images/{product}/{YYYY-MM-DD}/` and optionally uploaded to S3.
 
+Each source NetCDF file is downloaded to a local temp file before processing. NetCDF's format requires many small random reads to traverse its structure; over S3 each read is a separate HTTP request, making remote access very slow. Reading from a local file eliminates that overhead. Once all chunks for that product group and date are written, the temp file is deleted immediately — without waiting for other products or dates to finish.
+
 ## Requirements
 
 - Python 3.11+
@@ -51,7 +53,8 @@ S3 settings are configured via `.env` in the project root:
 ```env
 S3_BUCKET=my-bucket
 S3_PREFIX=ocean-data
-AWS_PROFILE=your-aws-profile  # optional, defaults to [default] profile
+AWS_PROFILE=your-aws-profile   # optional, defaults to [default] profile
+NETCDF_TMP_DIR=./tmp           # optional, defaults to ./tmp in the project root
 ```
 
 All files generated for that date are uploaded, mirroring the local structure:
@@ -98,7 +101,7 @@ uv run -m imos_live_visualization.marine_heatwave_chunking   # processes 3 days 
 ```
 src/imos_live_visualization/
   daily_pipeline.py             — entry point; orchestrates SSTA + GSLA + MHW chunking and S3 upload
-  constants.py                  — Product dataclass and product constants (SST_ANOM_MOSAIC, OCEAN_CURRENT, SEA_LEVEL_ANOMALY, MARINE_HEATWAVE_DHD_MOSAIC, MARINE_HEATWAVE_SSTA_MOSAIC)
+  constants.py                  — Product dataclass, product constants, and download_s3_netcdf utility (shared by all chunking modules)
   gsla_chunking.py              — downloads GSLA data, generates ocean current + sea level anomaly chunks
   ssta_chunking.py              — downloads SSTA data, generates sea surface temperature anomaly chunks
   marine_heatwave_chunking.py   — downloads AusTemp Marine Heatwave data, generates dhd_mosaic + ssta_mosaic chunks

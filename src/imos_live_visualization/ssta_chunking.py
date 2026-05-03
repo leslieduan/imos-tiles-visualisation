@@ -29,16 +29,16 @@ import json
 import logging
 from pathlib import Path
 
-logger = logging.getLogger(__name__)
-
 import numpy as np
 import xarray as xr
 from PIL import Image
 
-from .constants import Product, SST_ANOM_MOSAIC, download_s3_netcdf
+from .constants import SST_ANOM_MOSAIC, Product, download_s3_netcdf
 
+logger = logging.getLogger(__name__)
 
 # ── Data loading ──────────────────────────────────────────────────────────────
+
 
 def get_dataset(date: datetime.datetime) -> tuple[xr.Dataset, Path]:
     local_path, s3_path = download_s3_netcdf(SST_ANOM_MOSAIC.source_path, date)
@@ -48,6 +48,7 @@ def get_dataset(date: datetime.datetime) -> tuple[xr.Dataset, Path]:
 
 
 # ── Core helpers ──────────────────────────────────────────────────────────────
+
 
 def _get_bounds(ds: xr.Dataset) -> tuple[float, float, float, float]:
     """Return (lon_min, lon_max, lat_min, lat_max) from the dataset's actual coordinates."""
@@ -67,7 +68,7 @@ def _resample_to_grid(ds: xr.Dataset, total_w: int, total_h: int) -> xr.Dataset:
     lon_min, lon_max, lat_min, lat_max = _get_bounds(ds)
     target_lons = np.linspace(lon_min, lon_max, total_w)
     target_lats = np.linspace(lat_max, lat_min, total_h)  # north → south
-    return ds.interp(lon=target_lons, lat=target_lats, method='linear')
+    return ds.interp(lon=target_lons, lat=target_lats, method="linear")
 
 
 def _extract_chunk(
@@ -98,20 +99,22 @@ def _extract_chunk(
 
     chunk = arr[p_row_s:p_row_e, p_col_s:p_col_e]
 
-    pad_top    = padding if row_s == 0            else 0
+    pad_top = padding if row_s == 0 else 0
     pad_bottom = padding if row_s + ch == total_h else 0
-    pad_left   = padding if col_s == 0            else 0
-    pad_right  = padding if col_s + cw == total_w else 0
+    pad_left = padding if col_s == 0 else 0
+    pad_right = padding if col_s + cw == total_w else 0
 
     if pad_top or pad_bottom or pad_left or pad_right:
-        chunk = np.pad(chunk, ((pad_top, pad_bottom), (pad_left, pad_right)), mode='edge')
+        chunk = np.pad(chunk, ((pad_top, pad_bottom), (pad_left, pad_right)), mode="edge")
 
     return chunk  # shape: (ch + 2*padding, cw + 2*padding)
 
 
 # ── Shared scalar generators ──────────────────────────────────────────────────
 
+
 def _to_data(product: Product, dataset_in: xr.Dataset, base_dir: Path, date_str: str) -> None:
+    assert isinstance(product.variable, str)
     out_path = base_dir / product.id / date_str / "data.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -126,7 +129,7 @@ def _to_data(product: Product, dataset_in: xr.Dataset, base_dir: Path, date_str:
         # regardless of whether the source file's lat is ascending or descending.
         ds = ds.sortby("lat", ascending=False)
 
-        values = ds[product.variable].fillna(0.).values
+        values = ds[product.variable].fillna(0.0).values
         rounded = [[round(float(v), 2) for v in row] for row in values]
 
         output = {
@@ -138,7 +141,7 @@ def _to_data(product: Product, dataset_in: xr.Dataset, base_dir: Path, date_str:
         }
 
         with open(out_path, "w") as f:
-            json.dump(output, f, separators=(',', ':'))
+            json.dump(output, f, separators=(",", ":"))
 
         logger.info("  json value: %s", out_path)
 
@@ -147,7 +150,10 @@ def _to_data(product: Product, dataset_in: xr.Dataset, base_dir: Path, date_str:
         raise
 
 
-def _to_chunk_png(product: Product, ds: xr.Dataset, base_dir: Path, date_str: str, lod: int) -> None:
+def _to_chunk_png(
+    product: Product, ds: xr.Dataset, base_dir: Path, date_str: str, lod: int
+) -> None:
+    assert isinstance(product.variable, str)
     grid_cols, grid_rows = product.lod_grids[lod]
     total_w = grid_cols * product.chunk_px[0]
     total_h = grid_rows * product.chunk_px[1]
@@ -173,15 +179,19 @@ def _to_chunk_png(product: Product, ds: xr.Dataset, base_dir: Path, date_str: st
     saved = 0
     for cy in range(grid_rows):
         for cx in range(grid_cols):
-            chunk_24 = _extract_chunk(val_24, cx, cy, total_w, total_h, product.chunk_px, product.padding)
-            chunk_m  = _extract_chunk(ocean,  cx, cy, total_w, total_h, product.chunk_px, product.padding)
+            chunk_24 = _extract_chunk(
+                val_24, cx, cy, total_w, total_h, product.chunk_px, product.padding
+            )
+            chunk_m = _extract_chunk(
+                ocean, cx, cy, total_w, total_h, product.chunk_px, product.padding
+            )
 
             h, w = chunk_24.shape
             img_array = np.zeros((h, w, 4), dtype=np.uint8)
             img_array[:, :, 0] = (chunk_24 >> 16) & 0xFF  # R = high byte
-            img_array[:, :, 1] = (chunk_24 >> 8)  & 0xFF  # G = mid byte
-            img_array[:, :, 2] =  chunk_24         & 0xFF  # B = low byte
-            img_array[:, :, 3] = chunk_m * 255             # A = ocean mask
+            img_array[:, :, 1] = (chunk_24 >> 8) & 0xFF  # G = mid byte
+            img_array[:, :, 2] = chunk_24 & 0xFF  # B = low byte
+            img_array[:, :, 3] = chunk_m * 255  # A = ocean mask
 
             # Premultiplied alpha: zero RGB where land/no-data
             img_array[chunk_m == 0, :3] = 0
@@ -189,13 +199,21 @@ def _to_chunk_png(product: Product, ds: xr.Dataset, base_dir: Path, date_str: st
             out_path = base_dir / product.id / date_str / str(lod) / str(cx) / f"{cy}.png"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             # optimize=False: RGBA bytes must be written exactly as-is for shader decoding
-            Image.fromarray(img_array, 'RGBA').save(out_path, optimize=False)
+            Image.fromarray(img_array, "RGBA").save(out_path, optimize=False)
             saved += 1
 
-    logger.info("  LOD%d: saved %d chunks (%d×%d) to %s", lod, saved, grid_cols, grid_rows, base_dir / product.id / date_str)
+    logger.info(
+        "  LOD%d: saved %d chunks (%d×%d) to %s",
+        lod,
+        saved,
+        grid_cols,
+        grid_rows,
+        base_dir / product.id / date_str,
+    )
 
 
 def _to_manifest(product: Product, ds: xr.Dataset, base_dir: Path, date_str: str) -> None:
+    assert isinstance(product.variable, str)
     val_min = float(ds[product.variable].min(skipna=True).values)
     val_max = float(ds[product.variable].max(skipna=True).values)
 
@@ -212,9 +230,16 @@ def _to_manifest(product: Product, ds: xr.Dataset, base_dir: Path, date_str: str
             str(lod): {
                 "grid": list(product.lod_grids[lod]),
                 "chunkPx": list(product.chunk_px),
-                "storedPx": [product.chunk_px[0] + 2 * product.padding, product.chunk_px[1] + 2 * product.padding],
+                "storedPx": [
+                    product.chunk_px[0] + 2 * product.padding,
+                    product.chunk_px[1] + 2 * product.padding,
+                ],
                 "padding": product.padding,
-                **( {"zoomThreshold": product.lod_zoom_thresholds[lod]} if lod in product.lod_zoom_thresholds else {} ),
+                **(
+                    {"zoomThreshold": product.lod_zoom_thresholds[lod]}
+                    if lod in product.lod_zoom_thresholds
+                    else {}
+                ),
             }
             for lod in product.lod_grids
         },
@@ -229,6 +254,7 @@ def _to_manifest(product: Product, ds: xr.Dataset, base_dir: Path, date_str: str
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
+
 
 def create_chunks_for_date(date: datetime.datetime, base_dir: Path) -> None:
     """Generate all LOD chunk PNGs and manifest for a single date."""
@@ -259,6 +285,6 @@ if __name__ == "__main__":
         datefmt="%Y-%m-%d %H:%M:%S",
     )
     create_chunks_for_date(
-        date=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3),
+        date=datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=3),
         base_dir=Path("./generated-images"),
     )

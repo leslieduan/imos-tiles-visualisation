@@ -65,12 +65,18 @@ class Product:
         finest_cols = max(1, math.ceil(data_width / cw))
         finest_rows = max(1, math.ceil(data_height / ch))
 
-        max_depth = math.floor(math.log2(max(finest_cols, finest_rows))) if max(finest_cols, finest_rows) > 1 else 0
+        max_depth = (
+            math.floor(math.log2(max(finest_cols, finest_rows)))
+            if max(finest_cols, finest_rows) > 1
+            else 0
+        )
 
         levels = []
         for k in range(max_depth + 1):
-            scale = 2 ** k
-            levels.append((max(1, math.ceil(finest_cols / scale)), max(1, math.ceil(finest_rows / scale))))
+            scale = 2**k
+            levels.append(
+                (max(1, math.ceil(finest_cols / scale)), max(1, math.ceil(finest_rows / scale)))
+            )
 
         # Reverse: coarsest → finest; drop levels below min_coarsest; cap at max_lods
         levels.reverse()
@@ -83,7 +89,9 @@ class Product:
         """Compute and cache lod_grids from native data dimensions. No-op if already set."""
         if self.lod_grids:
             return
-        object.__setattr__(self, "lod_grids", self._compute_lod_grids(data_width, data_height, self.chunk_px))
+        object.__setattr__(
+            self, "lod_grids", self._compute_lod_grids(data_width, data_height, self.chunk_px)
+        )
 
 
 def download_s3_netcdf(source_path: str, date: datetime.datetime) -> tuple[Path, str]:
@@ -95,7 +103,9 @@ def download_s3_netcdf(source_path: str, date: datetime.datetime) -> tuple[Path,
     file_list = s3.ls(f"{source_path}/{date.year}/")
     s3_path = next((f for f in file_list if date.strftime("%Y%m%d") in f), None)
     if s3_path is None:
-        raise FileNotFoundError(f"No NetCDF file found for {date.strftime('%Y-%m-%d')} in {source_path}")
+        raise FileNotFoundError(
+            f"No NetCDF file found for {date.strftime('%Y-%m-%d')} in {source_path}"
+        )
     NETCDF_TMP_DIR.mkdir(parents=True, exist_ok=True)
     local_path = NETCDF_TMP_DIR / Path(s3_path).name
     s3.get(s3_path, str(local_path))

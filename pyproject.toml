@@ -14,6 +14,16 @@ dependencies = [
     "xarray",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "mypy",
+    "boto3-stubs[s3]",
+    "types-Pillow",
+    "pre-commit",
+    "pytest",
+    "ruff",
+]
+
 [project.scripts]
 imos-live-visualization = "imos_live_visualization.daily_pipeline:main"
 
@@ -22,3 +32,62 @@ package = true
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# ── Ruff ──────────────────────────────────────────────────────────────────────
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "SIM", # flake8-simplify
+    "TID", # flake8-tidy-imports
+]
+ignore = [
+    "E501",  # line too long — handled by formatter
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["imos_live_visualization"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+# ── mypy ──────────────────────────────────────────────────────────────────────
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+pretty = true
+show_column_numbers = true
+show_error_codes = true
+
+# third-party libraries without stubs
+[[tool.mypy.overrides]]
+module = [
+    "h5netcdf.*",
+    "h5py.*",
+    "s3fs.*",
+    "scipy.*",
+    "xarray.*",
+]
+ignore_missing_imports = true
+
+# relax strict checks in tests
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+
+# ── pytest ────────────────────────────────────────────────────────────────────
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

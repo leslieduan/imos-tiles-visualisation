@@ -14,3 +14,42 @@ repos:
           - boto3-stubs[s3]
           - types-Pillow
         args: [--ignore-missing-imports]
+
+  - repo: local
+    hooks:
+      - id: check-commit-msg
+        name: Conventional commit message
+        language: system
+        entry: bash
+        args:
+          - -c
+          - |
+            first=$(head -1 "$1")
+            echo "$first" | grep -qE "^(feat|fix|docs|chore|refactor|test|ci|perf|revert)(\(.+\))?: .+|^(Merge|Revert) " || {
+              echo "Invalid commit message: $first"
+              echo "Format : <type>[scope]: <description>"
+              echo "Types  : feat | fix | docs | chore | refactor | test | ci | perf | revert"
+              exit 1
+            }
+          - --
+        stages: [commit-msg]
+        pass_filenames: true
+
+      - id: check-branch-name
+        name: Branch name
+        language: system
+        entry: bash
+        args:
+          - -c
+          - |
+            branch=$(git rev-parse --abbrev-ref HEAD)
+            echo "$branch" | grep -qE "^(main|HEAD)$|^(feature|fix|hotfix|chore|docs|release)/[a-z0-9._-]+$" || {
+              echo "Invalid branch name: $branch"
+              echo "Use    : main, or <type>/<description>"
+              echo "Types  : feature | fix | hotfix | chore | docs | release"
+              exit 1
+            }
+          - --
+        stages: [pre-commit]
+        always_run: true
+        pass_filenames: false

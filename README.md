@@ -26,6 +26,14 @@ Each source NetCDF file is downloaded to a local temp file before processing. Ne
 uv sync
 ```
 
+For development (linting, type checking, tests):
+
+```bash
+uv sync --extra dev
+uv run pre-commit install
+uv run pre-commit install --hook-type commit-msg
+```
+
 > **Note:** No need to activate a virtual environment. `uv run` automatically uses the `.venv` it manages,
 > directly invoking the correct Python interpreter without requiring `source .venv/bin/activate` first.
 > The venv still exists — uv just handles it for you.
@@ -96,6 +104,39 @@ uv run -m imos_live_visualization.ssta_chunking              # processes 3 days 
 uv run -m imos_live_visualization.marine_heatwave_chunking   # processes 3 days ago
 ```
 
+## Development
+
+```bash
+uv run ruff check .          # lint
+uv run ruff format .         # format
+uv run mypy .                # type check
+uv run pytest                # tests
+```
+
+CI runs all four on every push to `main` and every pull request.
+
+### Commit messages
+
+Follow [Conventional Commits](https://www.conventionalcommits.org/):
+
+```
+<type>[optional scope]: <description>
+
+Types: feat | fix | docs | chore | refactor | test | ci | perf | revert
+```
+
+Examples: `feat: add marine heatwave chunking`, `fix(pipeline): handle missing S3 key`
+
+### Branch naming
+
+```
+<type>/<description>
+
+Types: feature | fix | hotfix | chore | docs | release
+```
+
+Examples: `feature/add-gsla-product`, `fix/memory-leak-chunking`
+
 ## Project structure
 
 ```
@@ -105,7 +146,8 @@ src/imos_live_visualization/
   gsla_chunking.py              — downloads GSLA data, generates ocean current + sea level anomaly chunks
   ssta_chunking.py              — downloads SSTA data, generates sea surface temperature anomaly chunks
   marine_heatwave_chunking.py   — downloads AusTemp Marine Heatwave data, generates dhd_mosaic + ssta_mosaic chunks
-pyproject.toml                  — dependencies and project metadata
+tests/                          — pytest tests for core logic (LOD computation, chunk extraction, date resolution)
+pyproject.toml                  — dependencies, project metadata, and tool config (ruff, mypy, pytest)
 ```
 
 ## Output layout

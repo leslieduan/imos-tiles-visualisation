@@ -28,6 +28,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
@@ -35,14 +36,23 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from .ssta_chunking import create_chunks_for_date as create_ssta_chunks_for_date
-from .gsla_chunking import create_chunks_for_date as create_gsla_chunks_for_date
-from .marine_heatwave_chunking import create_chunks_for_date as create_mhw_chunks_for_date
-from .constants import Product, SST_ANOM_MOSAIC, OCEAN_CURRENT, SEA_LEVEL_ANOMALY, MARINE_HEATWAVE_DHD_MOSAIC, MARINE_HEATWAVE_SSTA_MOSAIC
-
+from .constants import (  # noqa: E402
+    MARINE_HEATWAVE_DHD_MOSAIC,
+    MARINE_HEATWAVE_SSTA_MOSAIC,
+    OCEAN_CURRENT,
+    SEA_LEVEL_ANOMALY,
+    SST_ANOM_MOSAIC,
+    Product,
+)
+from .gsla_chunking import create_chunks_for_date as create_gsla_chunks_for_date  # noqa: E402
+from .marine_heatwave_chunking import (  # noqa: E402
+    create_chunks_for_date as create_mhw_chunks_for_date,
+)
+from .ssta_chunking import create_chunks_for_date as create_ssta_chunks_for_date  # noqa: E402
 
 BASE_DIR = Path(__file__).parent.parent.parent / "generated-images"
 LOG_DIR = Path(__file__).parent.parent.parent / "logs"
+
 
 def _setup_logging() -> None:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -59,13 +69,15 @@ def _setup_logging() -> None:
         ],
     )
 
+
 _setup_logging()
 logger = logging.getLogger(__name__)
 
 
 # ── S3 upload ─────────────────────────────────────────────────────────────────
 
-def upload_dir_to_s3(local_dir: Path, bucket: str, prefix: str, s3=None) -> int:
+
+def upload_dir_to_s3(local_dir: Path, bucket: str, prefix: str, s3: Any = None) -> int:
     """
     Upload every file under local_dir to s3://bucket/prefix/<relative-path>.
     Returns the number of files uploaded.
@@ -96,7 +108,9 @@ def upload_dir_to_s3(local_dir: Path, bucket: str, prefix: str, s3=None) -> int:
     return uploaded
 
 
-def _discover_dates_from_s3(s3, bucket: str, prefix: str, products: list[Product]) -> dict[str, list[str]]:
+def _discover_dates_from_s3(
+    s3: Any, bucket: str, prefix: str, products: list[Product]
+) -> dict[str, list[str]]:
     """
     Scan S3 to find all existing date folders per product.
     Used to bootstrap the catalog when it doesn't exist yet.
@@ -115,7 +129,9 @@ def _discover_dates_from_s3(s3, bucket: str, prefix: str, products: list[Product
     return discovered
 
 
-def update_s3_catalog(s3, bucket: str, prefix: str, products: list[Product], date_str: str) -> None:
+def update_s3_catalog(
+    s3: Any, bucket: str, prefix: str, products: list[Product], date_str: str
+) -> None:
     """
     Read-modify-write the top-level manifest.json at {prefix}/manifest.json.
     Accumulates available dates per product across pipeline runs.
@@ -143,7 +159,7 @@ def update_s3_catalog(s3, bucket: str, prefix: str, products: list[Product], dat
         entry["available_dates"] = sorted(dates)
         entry["latest_date"] = entry["available_dates"][-1]
 
-    catalog["updated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    catalog["updated_at"] = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     s3.put_object(
         Bucket=bucket,
@@ -156,11 +172,19 @@ def update_s3_catalog(s3, bucket: str, prefix: str, products: list[Product], dat
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-PRODUCTS = [SST_ANOM_MOSAIC, OCEAN_CURRENT, SEA_LEVEL_ANOMALY, MARINE_HEATWAVE_DHD_MOSAIC, MARINE_HEATWAVE_SSTA_MOSAIC]
+PRODUCTS = [
+    SST_ANOM_MOSAIC,
+    OCEAN_CURRENT,
+    SEA_LEVEL_ANOMALY,
+    MARINE_HEATWAVE_DHD_MOSAIC,
+    MARINE_HEATWAVE_SSTA_MOSAIC,
+]
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Daily SSTA + GSLA + Marine Heatwave chunk pipeline")
+    parser = argparse.ArgumentParser(
+        description="Daily SSTA + GSLA + Marine Heatwave chunk pipeline"
+    )
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
         "--date",
@@ -187,9 +211,11 @@ def _resolve_dates(args: argparse.Namespace) -> list[datetime.datetime]:
         return [datetime.datetime.strptime(args.date, "%Y-%m-%d")]
     if args.date_range:
         start = datetime.datetime.strptime(args.date_range[0], "%Y-%m-%d")
-        end   = datetime.datetime.strptime(args.date_range[1], "%Y-%m-%d")
+        end = datetime.datetime.strptime(args.date_range[1], "%Y-%m-%d")
         if start > end:
-            raise ValueError(f"--date-range: start {args.date_range[0]} is after end {args.date_range[1]}")
+            raise ValueError(
+                f"--date-range: start {args.date_range[0]} is after end {args.date_range[1]}"
+            )
         dates, current = [], start
         while current <= end:
             dates.append(current)
@@ -197,7 +223,7 @@ def _resolve_dates(args: argparse.Namespace) -> list[datetime.datetime]:
         return dates
     if args.dates:
         return [datetime.datetime.strptime(d, "%Y-%m-%d") for d in args.dates]
-    return [datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3)]
+    return [datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=3)]
 
 
 def _run_chunking(date: datetime.datetime) -> bool:
@@ -227,7 +253,7 @@ def _run_chunking(date: datetime.datetime) -> bool:
     return True
 
 
-def _upload_date(s3, bucket: str, prefix: str, date_str: str) -> int:
+def _upload_date(s3: Any, bucket: str, prefix: str, date_str: str) -> int:
     """Upload all products for one date. Returns number of files uploaded."""
     total = 0
     for product in PRODUCTS:
